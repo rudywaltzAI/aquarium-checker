@@ -175,6 +175,19 @@ class _PauseCard extends StatelessWidget {
                     onPressed: () =>
                         hub.pauseFilter(macAddress, Duration(minutes: minutes)),
                   ),
+                ActionChip(
+                  avatar: const Icon(Icons.timer_outlined),
+                  label: const Text('Custom…'),
+                  onPressed: () async {
+                    final duration = await showDialog<Duration>(
+                      context: context,
+                      builder: (_) => const _CustomPauseDialog(),
+                    );
+                    if (duration != null) {
+                      hub.pauseFilter(macAddress, duration);
+                    }
+                  },
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -187,6 +200,96 @@ class _PauseCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Asks for a pause length in hours and minutes.
+class _CustomPauseDialog extends StatefulWidget {
+  const _CustomPauseDialog();
+
+  /// The longest pause offered.
+  static const maxDuration = Duration(hours: 24);
+
+  @override
+  State<_CustomPauseDialog> createState() => _CustomPauseDialogState();
+}
+
+class _CustomPauseDialogState extends State<_CustomPauseDialog> {
+  final _hours = TextEditingController(text: '0');
+  final _minutes = TextEditingController(text: '20');
+
+  Duration? get _duration {
+    final hours = int.tryParse(_hours.text.trim().isEmpty ? '0' : _hours.text);
+    final minutes = int.tryParse(
+      _minutes.text.trim().isEmpty ? '0' : _minutes.text,
+    );
+    if (hours == null || minutes == null || hours < 0 || minutes < 0) {
+      return null;
+    }
+    final duration = Duration(hours: hours, minutes: minutes);
+    if (duration <= Duration.zero ||
+        duration > _CustomPauseDialog.maxDuration) {
+      return null;
+    }
+    return duration;
+  }
+
+  @override
+  void dispose() {
+    _hours.dispose();
+    _minutes.dispose();
+    super.dispose();
+  }
+
+  Widget _field(TextEditingController controller, String label) => Expanded(
+    child: TextField(
+      controller: controller,
+      decoration: InputDecoration(labelText: label),
+      keyboardType: TextInputType.number,
+      onChanged: (_) => setState(() {}),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = _duration;
+    return AlertDialog(
+      title: const Text('Pause filter for'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _field(_hours, 'Hours'),
+              const SizedBox(width: 16),
+              _field(_minutes, 'Minutes'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            duration == null
+                ? 'Enter a time from 1 minute to 24 hours.'
+                : 'Turns back on after ${formatMinutes(duration.inMinutes)}.',
+            style: duration == null
+                ? TextStyle(color: Theme.of(context).colorScheme.error)
+                : null,
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: duration == null
+              ? null
+              : () => Navigator.of(context).pop(duration),
+          child: const Text('Pause'),
+        ),
+      ],
     );
   }
 }

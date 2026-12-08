@@ -122,6 +122,43 @@ void main() {
     expect(find.text('Pause filter'), findsOneWidget);
   });
 
+  testWidgets('filter page pauses for a custom time', (tester) async {
+    final connection = await _showDevice(tester, 'Living room filter', [
+      usrdta(),
+      filterData(),
+    ]);
+
+    await tester.tap(find.text('Custom…'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Minutes'), '0');
+    await tester.pump();
+    expect(
+      find.text('Enter a time from 1 minute to 24 hours.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Pause'))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.widgetWithText(TextField, 'Hours'), '3');
+    await tester.enterText(find.widgetWithText(TextField, 'Minutes'), '45');
+    await tester.pump();
+    expect(find.text('Turns back on after 3 h 45 min.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Pause'));
+    await tester.pumpAndSettle();
+
+    expect(
+      connection.sent.lastWhere(
+        (m) => m['title'] == 'SET_FILTER_PUMP',
+      )['active'],
+      0,
+    );
+    expect(find.text('Turns back on in 3 h 45 min.'), findsOneWidget);
+  });
+
   testWidgets('heater page shows the temperature and switches modes', (
     tester,
   ) async {

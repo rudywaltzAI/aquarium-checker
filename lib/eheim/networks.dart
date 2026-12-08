@@ -1,0 +1,113 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'hub.dart';
+import 'store.dart';
+
+typedef HubFactory = EheimHub Function(String host);
+
+/// The user's saved EHEIM networks and the devices in them.
+///
+/// Usually there is one network: every EHEIM digital device in a home joins
+/// the same mesh. Separate meshes (another room, another router) are added
+/// as more networks.
+class EheimNetworks extends ChangeNotifier {
+  EheimNetworks({this.store, HubFactory? hubFactory})
+    : _hubFactory = hubFactory ?? EheimHub.new;
+
+  final EheimStore? store;
+  final HubFactory _hubFactory;
+  final List<EheimHub> _hubs = [];
+
+  List<EheimHub> get hubs => List.unmodifiable(_hubs);
+
+  /// Every device in every network, each listed once even if two saved
+  /// addresses reach the same mesh.
+  List<(EheimHub, EheimDevice)> get devices {
+    final seen = <String>{};
+    return [
+      for (final hub in _hubs)
+        for (final device in hub.devices)
+          if (seen.add(device.macAddress)) (hub, device),
+    ];
+  }
+
+  /// A hub that is not saved yet, for finding devices at [host].
+  EheimHub createHub(String host) => _hubFactory(host);
+
+  EheimHub? hubFor(String host) {
+    host = host.trim();
+    for (final hub in _hubs) {
+      if (hub.host == host) return hub;
+    }
+    return null;
+  }
+
+  /// Loads the saved networks and connects to them.
+  Future<void> restore() async {
+    List<String> hosts;
+    try {
+      hosts = await store?.loadHosts() ?? const [];
+    } on Object {
+      hosts = const [];
+    }
+    final added = [
+      for (final host in hosts)
+        if (hubFor(host) == null) _attach(_hubFactory(host)),
+    ];
+    if (added.isEmpty) return;
+    notifyListeners();
+    await Future.wait([for (final hub in added) hub.connect()]);
+  }
+
+  /// Saves [hub], made with [createHub], and takes ownership of it. If its
+  /// address is already saved, [hub] is disposed and the saved one is used.
+  Future<EheimHub> adopt(EheimHub hub) async {
+    final existing = hubFor(hub.host);
+    if (existing != null) {
+      if (existing != hub) hub.dispose();
+      if (existing.state == HubState.disconnected) {
+        unawaited(existing.connect());
+      }
+      return existing;
+    }
+    _attach(hub);
+    notifyListeners();
+    await _save();
+    return hub;
+  }
+
+  /// Forgets a saved network and closes its connection.
+  Future<void> remove(EheimHub hub) async {
+    if (!_hubs.remove(hub)) return;
+    hub.removeListener(notifyListeners);
+    hub.dispose();
+    notifyListeners();
+    await _save();
+  }
+
+  EheimHub _attach(EheimHub hub) {
+    _hubs.add(hub);
+    hub.addListener(notifyListeners);
+    return hub;
+  }
+
+  Future<void> _save() async {
+    try {
+      await store?.saveHosts([for (final hub in _hubs) hub.host]);
+    } on Object {
+      // Not saved: the network is still used until the app closes.
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final hub in _hubs) {
+      hub.removeListener(notifyListeners);
+      hub.dispose();
+    }
+    _hubs.clear();
+    super.dispose();
+  }
+}

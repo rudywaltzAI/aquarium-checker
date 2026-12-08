@@ -1,14 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'devices.dart';
-import 'eheim/filter_page.dart';
+import 'eheim/add_device_page.dart';
+import 'eheim/device_page.dart';
+import 'eheim/hub.dart';
+import 'eheim/networks.dart';
+import 'eheim/store.dart';
 
 void main() {
   runApp(const AquariumCheckerApp());
 }
 
 class AquariumCheckerApp extends StatelessWidget {
-  const AquariumCheckerApp({super.key});
+  const AquariumCheckerApp({super.key, this.networks});
+
+  /// Injected in tests; the home page makes and owns one otherwise.
+  final EheimNetworks? networks;
 
   @override
   Widget build(BuildContext context) {
@@ -19,36 +25,143 @@ class AquariumCheckerApp extends StatelessWidget {
         colorSchemeSeed: Colors.teal,
         brightness: Brightness.dark,
       ),
-      home: const HomePage(),
+      home: HomePage(networks: networks),
     );
   }
 }
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+/// Lists the user's devices.
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, this.networks});
+
+  final EheimNetworks? networks;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  late final EheimNetworks _networks =
+      widget.networks ?? EheimNetworks(store: SharedPreferencesEheimStore());
+
+  @override
+  void initState() {
+    super.initState();
+    _networks.restore();
+  }
+
+  @override
+  void dispose() {
+    if (widget.networks == null) _networks.dispose();
+    super.dispose();
+  }
+
+  void _addDevices() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AddDevicePage(networks: _networks),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Aquarium Checker')),
-      body: ListView(
-        children: [
-          for (final brand in DeviceBrand.values)
-            ListTile(
-              leading: const Icon(Icons.water),
-              title: Text(brand.displayName),
-              subtitle: Text('Connects over ${brand.connection.label}'),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addDevices,
+        icon: const Icon(Icons.add),
+        label: const Text('Add devices'),
+      ),
+      body: ListenableBuilder(
+        listenable: _networks,
+        builder: (context, _) {
+          final hubs = _networks.hubs;
+          if (hubs.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(32),
+                child: Text(
+                  'No devices yet. Tap Add devices to find your EHEIM '
+                  'devices on this Wi-Fi network.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+          final devices = _networks.devices;
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 88),
+            children: [
+              for (final hub in hubs) ...[
+                _NetworkHeader(hub: hub, onRemove: () => _networks.remove(hub)),
+                for (final (deviceHub, device) in devices)
+                  if (deviceHub == hub)
+                    ListTile(
+                      leading: Icon(deviceIcon(device.type)),
+                      title: Text(device.title),
+                      subtitle: Text(
+                        hub.state == HubState.connected
+                            ? '${device.modelName} · ${deviceSummary(device)}'
+                            : device.modelName,
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => devicePage(hub, device),
+                        ),
+                      ),
+                    ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The address and connection state of one saved EHEIM network.
+class _NetworkHeader extends StatelessWidget {
+  const _NetworkHeader({required this.hub, required this.onRemove});
+
+  final EheimHub hub;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = switch (hub.state) {
+      HubState.connected => null,
+      HubState.connecting => 'Connecting…',
+      HubState.disconnected => hub.error ?? 'Not connected',
+    };
+    return ListTile(
+      title: Text(
+        'EHEIM network · ${hub.host}',
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.primary,
+        ),
+      ),
+      subtitle: status == null
+          ? null
+          : Text(
+              status,
+              style: hub.error != null && hub.state == HubState.disconnected
+                  ? TextStyle(color: theme.colorScheme.error)
+                  : null,
             ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.filter_alt),
-            title: const Text('EHEIM professionel 5e 350'),
-            subtitle: const Text('External filter · Wi-Fi'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute<void>(builder: (_) => const FilterPage())),
-          ),
+      trailing: PopupMenuButton<String>(
+        onSelected: (action) {
+          if (action == 'reconnect') {
+            hub.connect();
+          } else {
+            onRemove();
+          }
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'reconnect', child: Text('Reconnect')),
+          PopupMenuItem(value: 'remove', child: Text('Remove')),
         ],
       ),
     );

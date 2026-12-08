@@ -2,9 +2,7 @@
 /// local Wi-Fi protocol (JSON messages on `ws://<host>/ws`).
 library;
 
-/// `version` in a USRDTA message for an EHEIM external filter
-/// (professionel 5e).
-const int eheimExternalFilterDeviceType = 4;
+import 'protocol.dart';
 
 /// The professionel 5e filter models, told apart by the `version` field of
 /// their FILTER_DATA messages.
@@ -121,51 +119,20 @@ enum FilterMode {
   }
 }
 
-/// Device details from a USRDTA message.
-class EheimDeviceInfo {
-  const EheimDeviceInfo({
-    required this.macAddress,
-    required this.deviceType,
-    required this.name,
-    required this.aquariumName,
-    required this.metric,
-  });
-
-  factory EheimDeviceInfo.fromJson(Map<String, dynamic> json) {
-    return EheimDeviceInfo(
-      macAddress: json['from'] as String,
-      deviceType: _int(json['version']),
-      name: json['name'] as String? ?? '',
-      aquariumName: json['aqName'] as String? ?? '',
-      metric: _int(json['unit']) == 0,
-    );
-  }
-
-  final String macAddress;
-  final int deviceType;
-  final String name;
-  final String aquariumName;
-
-  /// Whether the device shows flow in litres (true) or US gallons (false).
-  final bool metric;
-
-  bool get isExternalFilter => deviceType == eheimExternalFilterDeviceType;
-}
-
 /// The state of a professionel 5e filter from a FILTER_DATA message.
 class FilterStatus {
   FilterStatus.fromJson(Map<String, dynamic> json)
     : raw = Map.unmodifiable(json),
       macAddress = json['from'] as String,
-      model = EheimFilterModel.fromFilterVersion(_int(json['version'])),
-      isActive = _int(json['filterActive']) != 0,
-      mode = FilterMode.fromPumpMode(_int(json['pumpMode'])),
-      currentSpeedHz = _int(json['freq']) / 100,
-      manualSpeedHz = _int(json['freqSoll']) / 100,
-      flowStep = _int(json['sollStep']),
-      serviceHours = _int(json['serviceHour']),
-      runTimeMinutes = _int(json['runTime']),
-      turnOffTimeSeconds = _int(json['turnOffTime']);
+      model = EheimFilterModel.fromFilterVersion(eheimInt(json['version'])),
+      isActive = eheimInt(json['filterActive']) != 0,
+      mode = FilterMode.fromPumpMode(eheimInt(json['pumpMode'])),
+      currentSpeedHz = eheimInt(json['freq']) / 100,
+      manualSpeedHz = eheimInt(json['freqSoll']) / 100,
+      flowStep = eheimInt(json['sollStep']),
+      serviceHours = eheimInt(json['serviceHour']),
+      runTimeMinutes = eheimInt(json['runTime']),
+      turnOffTimeSeconds = eheimInt(json['turnOffTime']);
 
   /// The message as received; commands echo some of its fields back.
   final Map<String, dynamic> raw;
@@ -206,20 +173,8 @@ class FilterStatus {
   }
 }
 
-/// Builds the JSON messages the app sends to an EHEIM digital device.
-abstract final class EheimCommands {
-  static Map<String, dynamic> getUserData(String mac) => {
-    'title': 'GET_USRDTA',
-    'to': mac,
-    'from': 'USER',
-  };
-
-  static Map<String, dynamic> getFilterData(String mac) => {
-    'title': 'GET_FILTER_DATA',
-    'to': mac,
-    'from': 'USER',
-  };
-
+/// Builds the JSON messages the app sends to a professionel 5e filter.
+abstract final class FilterCommands {
   /// Switches the filter pump on or off.
   static Map<String, dynamic> setPumpActive(String mac, {required bool on}) => {
     'title': 'SET_FILTER_PUMP',
@@ -281,10 +236,3 @@ abstract final class EheimCommands {
     };
   }
 }
-
-int _int(Object? value) => switch (value) {
-  final int v => v,
-  final num v => v.toInt(),
-  final String v => int.tryParse(v) ?? 0,
-  _ => 0,
-};

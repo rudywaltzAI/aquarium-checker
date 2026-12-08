@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:aquarium_checker/eheim/filter_finder.dart';
+import 'package:aquarium_checker/eheim/finder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -23,12 +23,13 @@ void main() {
       ),
       isTrue,
     );
+    expect(isEheimFrame(jsonEncode({'title': 'FEEDER_DATA'})), isTrue);
     expect(isEheimFrame(jsonEncode({'title': 'OTHER'})), isFalse);
     expect(isEheimFrame('<html>'), isFalse);
   });
 
   test('scans the phone subnet, skipping the phone itself', () async {
-    final finder = FilterFinder(
+    final finder = EheimFinder(
       localAddresses: () async => ['192.168.18.7', '100.70.1.2'],
       probe: (_) async => false,
     );
@@ -42,7 +43,7 @@ void main() {
 
   test('returns the hosts that answer as EHEIM devices', () async {
     final progress = <int>[];
-    final finder = FilterFinder(
+    final finder = EheimFinder(
       localAddresses: () async => ['192.168.1.2'],
       probe: (host) async {
         if (host == '192.168.1.50') throw Exception('reset');
@@ -58,7 +59,7 @@ void main() {
 
   test('stops when the local network is not allowed', () async {
     var probed = false;
-    final finder = FilterFinder(
+    final finder = EheimFinder(
       localAddresses: () async => ['192.168.0.10'],
       localNetworkAccess: () async => false,
       probe: (_) async => probed = true,

@@ -1,13 +1,198 @@
+import 'package:aquarium_checker/eheim/add_device_page.dart';
+import 'package:aquarium_checker/eheim/finder.dart';
+import 'package:aquarium_checker/eheim/networks.dart';
 import 'package:aquarium_checker/main.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+import 'eheim/fakes.dart';
 
 void main() {
-  testWidgets('home page lists the supported brands', (tester) async {
+  testWidgets('home page asks to add devices when there are none', (
+    tester,
+  ) async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     await tester.pumpWidget(const AquariumCheckerApp());
+    await tester.pump();
 
     expect(find.text('Aquarium Checker'), findsOneWidget);
-    expect(find.text('Chihiros'), findsOneWidget);
-    expect(find.text('EHEIM'), findsOneWidget);
-    expect(find.text('EHEIM professionel 5e 350'), findsOneWidget);
+    expect(find.textContaining('No devices yet'), findsOneWidget);
+    expect(find.text('Chihiros'), findsNothing);
+
+    await tester.tap(find.text('Add devices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add EHEIM devices'), findsOneWidget);
+    expect(find.text('eheimdigital.local'), findsOneWidget);
   });
+
+  testWidgets('home page lists every device of the saved network', (
+    tester,
+  ) async {
+    final connection = FakeConnection();
+    final networks = EheimNetworks(
+      store: MemoryEheimStore(['192.168.1.50']),
+      hubFactory: (host) => fakeHub(connection, host: host),
+    );
+    addTearDown(networks.dispose);
+
+    await tester.pumpWidget(AquariumCheckerApp(networks: networks));
+    await tester.pump();
+    connection.receive([
+      usrdta(),
+      usrdta(mac: heaterMac, version: 5, name: 'Heater'),
+      usrdta(mac: feederMac, version: 6, name: 'Feeder'),
+      usrdta(mac: varioMac, version: 18, name: ''),
+      filterData(),
+      heaterData(),
+      feederData(),
+    ]);
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('EHEIM network · 192.168.1.50'), findsOneWidget);
+    expect(find.text('Living room filter'), findsOneWidget);
+    expect(find.text('professionel 5e 350 · Manual · 50.5 Hz'), findsOneWidget);
+    expect(
+      find.text('thermocontrol+e · 24.8 °C · target 25.5 °C · heating'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('autofeeder+ · 42.5 g food left · drum low'),
+      findsOneWidget,
+    );
+    expect(find.text('classicVARIO+e · Not supported yet'), findsOneWidget);
+
+    await tester.tap(find.text('classicVARIO+e'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('cannot show or control'), findsOneWidget);
+  });
+
+  testWidgets('filter page shows the 350 and switches modes', (tester) async {
+    final connection = await _showDevice(tester, 'Living room filter', [
+      usrdta(),
+      filterData(),
+    ]);
+
+    expect(find.text('professionel 5e 350 · Scape 120'), findsOneWidget);
+    expect(find.text('Pump speed: 51 Hz'), findsOneWidget);
+
+    await tester.tap(find.text('Constant flow'));
+    expect(connection.sent.last['title'], 'GET_FILTER_DATA');
+    expect(
+      connection.sent[connection.sent.length - 2]['title'],
+      'START_FILTER_NORMAL_MODE_WITH_COMP',
+    );
+  });
+
+  testWidgets('heater page shows the temperature and switches modes', (
+    tester,
+  ) async {
+    final connection = await _showDevice(tester, 'Heater', [
+      usrdta(mac: heaterMac, version: 5, name: 'Heater'),
+      heaterData(),
+    ]);
+
+    expect(find.text('24.8 °C'), findsOneWidget);
+    expect(find.text('Target temperature: 25.5 °C'), findsOneWidget);
+
+    await tester.tap(find.text('Bio'));
+    final set = connection.sent.lastWhere(
+      (m) => m['title'] == 'SET_EHEATER_PARAM',
+    );
+    expect(set['mode'], 2);
+    expect(set['sollTemp'], 255);
+  });
+
+  testWidgets('feeder page feeds', (tester) async {
+    final connection = await _showDevice(tester, 'Feeder', [
+      usrdta(mac: feederMac, version: 6, name: 'Feeder'),
+      feederData(),
+    ]);
+
+    expect(find.text('42.5 g'), findsOneWidget);
+    expect(find.text('Low'), findsOneWidget);
+
+    await tester.tap(find.text('Feed now'));
+    expect(connection.sentTitles, contains('SET_MANUAL_FEED'));
+  });
+
+  testWidgets('add page finds a network and saves it', (tester) async {
+    final connection = FakeConnection();
+    final uris = <Uri>[];
+    final store = MemoryEheimStore();
+    final networks = EheimNetworks(
+      store: store,
+      hubFactory: (host) => fakeHub(connection, host: host, uris: uris),
+    );
+    addTearDown(networks.dispose);
+    final finder = EheimFinder(
+      localAddresses: () async => ['192.168.18.7'],
+      probe: (host) async => host == '192.168.18.143',
+      localNetworkAccess: () async => true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    AddDevicePage(networks: networks, finder: finder),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Search network'));
+    await tester.pump();
+    await tester.pump();
+    expect(uris.single.toString(), 'ws://192.168.18.143/ws');
+    expect(find.text('Looking for devices…'), findsOneWidget);
+
+    connection.receive([
+      usrdta(),
+      usrdta(mac: feederMac, version: 6, name: 'Feeder'),
+    ]);
+    await tester.pump();
+    expect(find.text('Found 2 devices'), findsOneWidget);
+    expect(store.hosts, isEmpty);
+
+    await tester.tap(find.text('Add devices'));
+    await tester.pumpAndSettle();
+    expect(store.hosts, ['192.168.18.143']);
+    expect(networks.devices, hasLength(2));
+    expect(find.text('open'), findsOneWidget);
+  });
+}
+
+/// Shows the home page with one saved network that sends [messages], then
+/// opens the device called [title].
+Future<FakeConnection> _showDevice(
+  WidgetTester tester,
+  String title,
+  List<Map<String, dynamic>> messages,
+) async {
+  final connection = FakeConnection();
+  final networks = EheimNetworks(
+    store: MemoryEheimStore(['192.168.1.50']),
+    hubFactory: (host) => fakeHub(connection, host: host),
+  );
+  addTearDown(networks.dispose);
+  await tester.pumpWidget(AquariumCheckerApp(networks: networks));
+  await tester.pump();
+  connection.receive(messages);
+  await tester.pump();
+  await tester.pump();
+  await tester.tap(find.text(title));
+  await tester.pumpAndSettle();
+  return connection;
 }

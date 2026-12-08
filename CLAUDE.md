@@ -20,12 +20,21 @@ aquarium devices from **Chihiros** and **EHEIM**.
 
 ## Layout
 
-- `lib/` – app code (`main.dart` entry point, `devices.dart` brand model)
-- `lib/eheim/` – EHEIM digital Wi-Fi protocol (`filter.dart`), connection
-  (`filter_controller.dart`), saved address (`filter_store.dart`, on
-  `shared_preferences`) and screen (`filter_page.dart`) for the
-  professionel 5e 350 filter. The device speaks JSON over `ws://<host>/ws`
-  (default host `eheimdigital.local`).
+- `lib/` – app code (`main.dart`: entry point and home page listing the
+  user's devices)
+- `lib/eheim/` – EHEIM digital over Wi-Fi. Devices speak JSON over
+  `ws://<host>/ws` (default host `eheimdigital.local`) and form one mesh:
+  connecting to any device reaches all of them.
+  - `protocol.dart` – device types (USRDTA `version`), shared messages
+  - `filter.dart`, `heater.dart`, `feeder.dart` – status and commands of the
+    professionel 5e filter, thermocontrol+e heater and autofeeder+
+  - `hub.dart` – one connection to a mesh; finds its devices and polls them
+  - `networks.dart`, `store.dart` – the saved meshes (`shared_preferences`)
+  - `finder.dart` – scans the Wi-Fi subnet when `.local` does not resolve
+  - `*_page.dart`, `widgets.dart` – screens
+  To support a new device type: give its `EheimDeviceType` a `dataTitle` and
+  `getDataTitle`, add a status/commands file, a getter on `EheimDevice`, a
+  page, and a case in `device_page.dart`.
 - `test/` – unit and widget tests
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history

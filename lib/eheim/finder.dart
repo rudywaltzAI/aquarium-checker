@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'local_network.dart';
+import 'protocol.dart';
 
 /// Checks whether an EHEIM digital device answers at [host].
 typedef EheimProbe = Future<bool> Function(String host);
@@ -14,11 +15,11 @@ typedef LocalAddresses = Future<List<String>> Function();
 ///
 /// `eheimdigital.local` is resolved over multicast, which many Android phones
 /// and Wi-Fi extenders or mesh systems (for example when the phone is on
-/// 5 GHz and the filter on 2.4 GHz) do not pass on. This scans the phone's
+/// 5 GHz and the devices on 2.4 GHz) do not pass on. This scans the phone's
 /// own /24 subnet instead and asks every address that answers on port 80
 /// whether it speaks the EHEIM protocol.
-class FilterFinder {
-  FilterFinder({
+class EheimFinder {
+  EheimFinder({
     EheimProbe? probe,
     LocalAddresses? localAddresses,
     this.parallel = 32,
@@ -114,7 +115,8 @@ bool isEheimFrame(Object? message) {
   return messages.any(
     (m) =>
         m is Map &&
-        const {'MESH_NETWORK', 'USRDTA', 'FILTER_DATA'}.contains(m['title']),
+        (const {'MESH_NETWORK', 'USRDTA'}.contains(m['title']) ||
+            EheimDeviceType.fromDataTitle(m['title']) != null),
   );
 }
 

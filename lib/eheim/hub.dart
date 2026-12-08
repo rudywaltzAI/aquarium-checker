@@ -1,0 +1,290 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'feeder.dart';
+import 'filter.dart';
+import 'heater.dart';
+import 'local_network.dart';
+import 'protocol.dart';
+
+/// An open connection to an EHEIM digital device.
+abstract interface class EheimConnection {
+  /// Raw text frames from the device.
+  Stream<dynamic> get messages;
+  void send(String text);
+  Future<void> close();
+}
+
+typedef EheimConnector = Future<EheimConnection> Function(Uri uri);
+
+/// Default host of an EHEIM digital device on the local network.
+const String eheimDefaultHost = 'eheimdigital.local';
+
+enum HubState { disconnected, connecting, connected }
+
+/// One device in an EHEIM digital network.
+class EheimDevice {
+  EheimDevice(this.info);
+
+  EheimDeviceInfo info;
+
+  /// The latest status message, once received. Only for supported types.
+  Map<String, dynamic>? data;
+
+  String get macAddress => info.macAddress;
+  EheimDeviceType? get type => info.type;
+
+  /// The name the user gave the device, or its model.
+  String get title => info.name.isNotEmpty ? info.name : modelName;
+
+  String get modelName {
+    if (filter?.model case final model?) return model.displayName;
+    return info.modelName;
+  }
+
+  FilterStatus? get filter =>
+      _status(EheimDeviceType.filter, FilterStatus.fromJson);
+  HeaterStatus? get heater =>
+      _status(EheimDeviceType.heater, HeaterStatus.fromJson);
+  FeederStatus? get feeder =>
+      _status(EheimDeviceType.feeder, FeederStatus.fromJson);
+
+  T? _status<T>(
+    EheimDeviceType wanted,
+    T Function(Map<String, dynamic>) parse,
+  ) {
+    final data = this.data;
+    return type == wanted && data != null ? parse(data) : null;
+  }
+}
+
+/// A connection to one EHEIM digital network over Wi-Fi.
+///
+/// All EHEIM digital devices in a home join one mesh network; the device at
+/// [host] passes messages on to the others. The hub finds every device in
+/// the mesh and keeps the status of the supported ones up to date.
+class EheimHub extends ChangeNotifier {
+  EheimHub(
+    String host, {
+    EheimConnector? connector,
+    this.pollInterval = const Duration(seconds: 5),
+    LocalNetworkAccess? localNetworkAccess,
+  }) : host = host.trim(),
+       _connector = connector ?? _webSocketConnector,
+       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess;
+
+  final String host;
+  final EheimConnector _connector;
+  final LocalNetworkAccess _localNetworkAccess;
+  final Duration pollInterval;
+
+  EheimConnection? _connection;
+  StreamSubscription<dynamic>? _subscription;
+  Timer? _pollTimer;
+  bool _disposed = false;
+
+  HubState state = HubState.disconnected;
+  String? error;
+
+  final Map<String, EheimDevice> _devices = {};
+  final Set<String> _requestedMacs = {};
+
+  /// The devices found in the network, in the order they were found.
+  List<EheimDevice> get devices => List.unmodifiable(_devices.values);
+
+  EheimDevice? device(String mac) => _devices[mac];
+
+  Future<void> connect() async {
+    await _close();
+    state = HubState.connecting;
+    error = null;
+    _notify();
+    if (!await _localNetworkAccess()) {
+      _fail(localNetworkDeniedMessage);
+      return;
+    }
+    try {
+      final connection = await _connector(
+        Uri(scheme: 'ws', host: host, path: '/ws'),
+      );
+      if (_disposed) {
+        unawaited(connection.close());
+        return;
+      }
+      _connection = connection;
+      _subscription = connection.messages.listen(
+        _onFrame,
+        onError: (Object e) => _fail('Connection error: $e'),
+        onDone: () {
+          if (_connection == connection) _fail('Connection closed');
+        },
+      );
+      state = HubState.connected;
+      _notify();
+      // The device also announces the mesh by itself once connected.
+      _send(EheimCommands.getMeshNetwork());
+      _pollTimer = Timer.periodic(pollInterval, (_) => refresh());
+    } on Object catch (e) {
+      final hint = host.endsWith('.local')
+          ? ' Your phone or Wi-Fi extender may not pass on .local names: '
+                'tap Search network or enter the IP address of the device.'
+          : '';
+      _fail('Could not connect to $host: $e$hint');
+    }
+  }
+
+  /// Closes the connection. The devices found stay listed, without status.
+  Future<void> disconnect() async {
+    await _close();
+    if (state != HubState.disconnected) {
+      state = HubState.disconnected;
+      _notify();
+    }
+  }
+
+  /// Asks every supported device for its status.
+  void refresh() {
+    if (_devices.isEmpty) _send(EheimCommands.getMeshNetwork());
+    for (final device in _devices.values) {
+      _requestData(device);
+    }
+  }
+
+  /// Sends a command to a device, then asks it for its new status.
+  void command(Map<String, dynamic> message) {
+    _send(message);
+    final target = _devices[message['to']];
+    if (target != null) _requestData(target);
+  }
+
+  /// Handles one text frame from the device. Public for tests.
+  @visibleForTesting
+  void handleFrame(dynamic frame) => _onFrame(frame);
+
+  void _onFrame(dynamic frame) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(frame is String ? frame : utf8.decode(frame));
+    } on Object {
+      return;
+    }
+    final messages = decoded is List ? decoded : [decoded];
+    var changed = false;
+    for (final message in messages) {
+      if (message is Map<String, dynamic>) changed |= _onMessage(message);
+    }
+    if (changed) _notify();
+  }
+
+  bool _onMessage(Map<String, dynamic> message) {
+    final from = message['from'];
+    if (from is! String || from.contains('USER')) return false;
+    final title = message['title'];
+    switch (title) {
+      case 'MESH_NETWORK':
+        final clients = message['clientList'];
+        if (clients is List) {
+          for (final mac in clients.whereType<String>()) {
+            _identify(mac);
+          }
+        }
+        return false;
+      case 'USRDTA':
+        final info = EheimDeviceInfo.fromJson(message);
+        final known = _devices[from];
+        if (known != null) {
+          known.info = info;
+        } else {
+          final device = EheimDevice(info);
+          _devices[from] = device;
+          _requestData(device);
+        }
+        return true;
+    }
+    final type = EheimDeviceType.fromDataTitle(title);
+    if (type == null) return false;
+    final device = _devices[from];
+    if (device == null) {
+      // Status before the device's USRDTA: ask who it is.
+      _identify(from);
+      return false;
+    }
+    if (device.type != type) return false;
+    device.data = message;
+    return true;
+  }
+
+  void _identify(String mac) {
+    if (!_devices.containsKey(mac) && _requestedMacs.add(mac)) {
+      _send(EheimCommands.getUserData(mac));
+    }
+  }
+
+  void _requestData(EheimDevice device) {
+    final type = device.type;
+    if (type == null) return;
+    final message = EheimCommands.getData(type, device.macAddress);
+    if (message != null) _send(message);
+  }
+
+  void _send(Map<String, dynamic> message) {
+    _connection?.send(jsonEncode(message));
+  }
+
+  Future<void> _close() async {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    final connection = _connection;
+    final subscription = _subscription;
+    _connection = null;
+    _subscription = null;
+    _requestedMacs.clear();
+    for (final device in _devices.values) {
+      device.data = null;
+    }
+    await subscription?.cancel();
+    await connection?.close();
+  }
+
+  void _fail(String message) {
+    unawaited(_close());
+    state = HubState.disconnected;
+    error = message;
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_close());
+    super.dispose();
+  }
+}
+
+Future<EheimConnection> _webSocketConnector(Uri uri) async {
+  final socket = await WebSocket.connect(uri.toString())
+      .timeout(const Duration(seconds: 10));
+  return _WebSocketConnection(socket);
+}
+
+class _WebSocketConnection implements EheimConnection {
+  _WebSocketConnection(this._socket);
+
+  final WebSocket _socket;
+
+  @override
+  Stream<dynamic> get messages => _socket;
+
+  @override
+  void send(String text) => _socket.add(text);
+
+  @override
+  Future<void> close() => _socket.close();
+}

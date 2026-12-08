@@ -35,15 +35,13 @@ class EheimNetworks extends ChangeNotifier {
 
   /// Whether the app keeps running in the background, with an ongoing
   /// notification, to watch the filters: fault alerts and the hourly flow
-  /// record then keep working when the app is closed.
+  /// record then keep working when the app is closed. (Saved networks
+  /// reconnect by themselves either way: see [EheimHub.autoReconnect].)
   bool get keepRunning => _keepRunning;
   bool _keepRunning = false;
 
-  /// Renews the background locks and reconnects lost networks.
+  /// Renews the background locks while running in the background.
   Timer? _watchTimer;
-
-  /// How often lost networks are reconnected while [keepRunning].
-  static const reconnectInterval = Duration(minutes: 1);
 
   /// The fault each filter was last alerted for.
   final Map<String, FilterError> _alerted = {};
@@ -124,6 +122,14 @@ class EheimNetworks extends ChangeNotifier {
     notifyListeners();
     _updateBackground();
     await _save();
+  }
+
+  /// Reconnects every saved network that lost its connection, for example
+  /// when the app comes back to the screen.
+  void reconnectLost() {
+    for (final hub in _hubs) {
+      hub.reconnectIfLost();
+    }
   }
 
   /// Turns [keepRunning] on or off, and keeps the choice.
@@ -225,21 +231,14 @@ class EheimNetworks extends ChangeNotifier {
       _watchTimer = null;
       return;
     }
-    _watchTimer ??= Timer.periodic(reconnectInterval, (timer) => _watch(timer));
-  }
-
-  void _watch(Timer timer) {
-    if (_keepRunning) {
-      for (final hub in _hubs) {
-        if (hub.state == HubState.disconnected) unawaited(hub.connect());
-      }
-    }
     // The wake and Wi-Fi locks lapse after a day: renew them twice a day.
-    if (_backgroundText case final text? when timer.tick % (12 * 60) == 0) {
-      unawaited(
-        background.show(text, _detail(text), watching: text == watchingTitle),
-      );
-    }
+    _watchTimer ??= Timer.periodic(const Duration(hours: 12), (_) {
+      if (_backgroundText case final text?) {
+        unawaited(
+          background.show(text, _detail(text), watching: text == watchingTitle),
+        );
+      }
+    });
   }
 
   static String _time(DateTime time) {
@@ -267,7 +266,7 @@ class EheimNetworks extends ChangeNotifier {
   }
 
   EheimHub _attach(EheimHub hub) {
-    _withNames(hub);
+    _withNames(hub).autoReconnect = true;
     _hubs.add(hub);
     hub.addListener(_onHubChanged);
     return hub;

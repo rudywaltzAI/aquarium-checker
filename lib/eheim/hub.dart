@@ -107,6 +107,24 @@ class EheimHub extends ChangeNotifier {
   /// The hourly flow record of the filters, if kept.
   FlowHistory? flowHistory;
 
+  /// Whether to connect again by itself after the connection is lost or
+  /// cannot be made: soon at first, then every minute.
+  bool autoReconnect = false;
+
+  /// Waits between reconnection attempts; the last one repeats.
+  static const reconnectDelays = [
+    Duration(seconds: 3),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(minutes: 1),
+  ];
+
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
+
+  /// Whether a reconnection attempt is waiting to start.
+  bool get reconnecting => _reconnectTimer != null;
+
   final Map<String, EheimDevice> _devices = {};
   final Set<String> _requestedMacs = {};
 
@@ -120,6 +138,7 @@ class EheimHub extends ChangeNotifier {
   EheimDevice? device(String mac) => _devices[mac];
 
   Future<void> connect() async {
+    _cancelReconnect();
     await _close();
     state = HubState.connecting;
     error = null;
@@ -145,6 +164,7 @@ class EheimHub extends ChangeNotifier {
         },
       );
       state = HubState.connected;
+      _reconnectAttempts = 0;
       _notify();
       // The device also announces the mesh by itself once connected.
       _send(EheimCommands.getMeshNetwork());
@@ -160,6 +180,7 @@ class EheimHub extends ChangeNotifier {
 
   /// Closes the connection. The devices found stay listed, without status.
   Future<void> disconnect() async {
+    _cancelReconnect();
     await _close();
     if (state != HubState.disconnected) {
       state = HubState.disconnected;
@@ -370,11 +391,35 @@ class EheimHub extends ChangeNotifier {
     await connection?.close();
   }
 
+  /// Connects now if the connection is lost and [autoReconnect] is on, for
+  /// example when the app comes back to the screen.
+  void reconnectIfLost() {
+    if (autoReconnect && state == HubState.disconnected && !_disposed) {
+      unawaited(connect());
+    }
+  }
+
   void _fail(String message) {
     unawaited(_close());
     state = HubState.disconnected;
     error = message;
+    // Without the permission, retrying cannot help.
+    if (autoReconnect && !_disposed && message != localNetworkDeniedMessage) {
+      final delays = reconnectDelays;
+      final delay = delays[_reconnectAttempts.clamp(0, delays.length - 1)];
+      _reconnectAttempts++;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = Timer(delay, () {
+        _reconnectTimer = null;
+        unawaited(connect());
+      });
+    }
     _notify();
+  }
+
+  void _cancelReconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
   }
 
   void _notify() {
@@ -384,6 +429,7 @@ class EheimHub extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelReconnect();
     unawaited(_close());
     super.dispose();
   }

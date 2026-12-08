@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aquarium_checker/eheim/hub.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,10 +56,10 @@ void main() {
     expect(background.calls, ['ask', 'show Watching your filters']);
   });
 
-  testWidgets('reconnects a lost network while watching', (tester) async {
+  testWidgets('reconnects a lost saved network by itself', (tester) async {
     final connections = <FakeConnection>[];
     final networks = EheimNetworks(
-      store: MemoryEheimStore(['10.0.0.7'])..keepRunning = true,
+      store: MemoryEheimStore(['10.0.0.7']),
       hubFactory: (host) => EheimHub(
         host,
         connector: (uri) async => connections.last,
@@ -76,9 +78,56 @@ void main() {
     await tester.pump();
     expect(hub.state, HubState.disconnected);
 
-    await tester.pump(EheimNetworks.reconnectInterval);
+    await tester.pump(EheimHub.reconnectDelays.first);
     await tester.pump();
     expect(hub.state, HubState.connected);
     networks.dispose();
+  });
+
+  testWidgets('retries a failing network, slower and slower', (tester) async {
+    var attempts = 0;
+    final hub = EheimHub(
+      '10.0.0.7',
+      connector: (uri) async {
+        attempts++;
+        throw const SocketException('unreachable');
+      },
+      localNetworkAccess: () async => true,
+    )..autoReconnect = true;
+    await hub.connect();
+    expect(attempts, 1);
+    expect(hub.reconnecting, isTrue);
+
+    for (final delay in EheimHub.reconnectDelays) {
+      await tester.pump(delay);
+      await tester.pump();
+    }
+    expect(attempts, 1 + EheimHub.reconnectDelays.length);
+    await tester.pump(EheimHub.reconnectDelays.last);
+    await tester.pump();
+    expect(attempts, 2 + EheimHub.reconnectDelays.length);
+
+    await hub.disconnect();
+    expect(hub.reconnecting, isFalse);
+    await tester.pump(const Duration(minutes: 5));
+    expect(attempts, 2 + EheimHub.reconnectDelays.length);
+    hub.dispose();
+  });
+
+  testWidgets('does not retry a network that is not saved', (tester) async {
+    var attempts = 0;
+    final hub = EheimHub(
+      '10.0.0.7',
+      connector: (uri) async {
+        attempts++;
+        throw const SocketException('unreachable');
+      },
+      localNetworkAccess: () async => true,
+    );
+    await hub.connect();
+    await tester.pump(const Duration(minutes: 5));
+    expect(attempts, 1);
+    expect(hub.reconnecting, isFalse);
+    hub.dispose();
   });
 }

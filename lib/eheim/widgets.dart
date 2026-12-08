@@ -151,6 +151,20 @@ class HubStateCard extends StatelessWidget {
     if (hub.state == HubState.connecting) {
       return Waiting('Connecting to ${hub.host}…');
     }
+    if (hub.reconnecting) {
+      return Column(
+        children: [
+          Waiting('Connection lost. Reconnecting to ${hub.host}…'),
+          if (hub.error case final error?)
+            Text(
+              error,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          TextButton(onPressed: hub.connect, child: const Text('Try now')),
+        ],
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

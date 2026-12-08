@@ -61,15 +61,22 @@ class _HomePageState extends State<HomePage> {
       ChihirosDevices(store: SharedPreferencesChihirosStore());
   late final Listenable _everything = Listenable.merge([_networks, _chihiros]);
 
+  /// Reconnects lost networks when the app comes back to the screen.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: _networks.reconnectLost,
+  );
+
   @override
   void initState() {
     super.initState();
+    _lifecycle;
     _networks.restore();
     _chihiros.restore();
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     if (widget.networks == null) _networks.dispose();
     if (widget.chihiros == null) _chihiros.dispose();
     super.dispose();
@@ -240,6 +247,9 @@ class _NetworkHeader extends StatelessWidget {
     final status = switch (hub.state) {
       HubState.connected => null,
       HubState.connecting => 'Connecting…',
+      HubState.disconnected when hub.reconnecting =>
+        'Connection lost · '
+            'reconnecting…',
       HubState.disconnected => hub.error ?? 'Not connected',
     };
     return ListTile(
@@ -253,7 +263,10 @@ class _NetworkHeader extends StatelessWidget {
           ? null
           : Text(
               status,
-              style: hub.error != null && hub.state == HubState.disconnected
+              style:
+                  hub.error != null &&
+                      hub.state == HubState.disconnected &&
+                      !hub.reconnecting
                   ? TextStyle(color: theme.colorScheme.error)
                   : null,
             ),

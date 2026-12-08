@@ -28,7 +28,8 @@ aquarium devices from **Chihiros** and **EHEIM**.
   - `protocol.dart` – device types (USRDTA `version`), shared messages
   - `filter.dart`, `heater.dart`, `feeder.dart` – status and commands of the
     professionel 5e filter, thermocontrol+e heater and autofeeder+
-  - `hub.dart` – one connection to a mesh; finds its devices and polls them
+  - `hub.dart` – one connection to a mesh; finds its devices, polls them and
+    reconnects saved meshes by itself
   - `networks.dart`, `store.dart` – the saved meshes (`shared_preferences`)
   - `finder.dart` – scans the Wi-Fi subnet when `.local` does not resolve
   - `flow_history.dart`, `flow_chart.dart` – hourly record of each filter's

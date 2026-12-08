@@ -105,7 +105,11 @@ class FilterController extends ChangeNotifier {
       // The device announces itself (MESH_NETWORK, USRDTA) once connected.
       _pollTimer = Timer.periodic(pollInterval, (_) => refresh());
     } on Object catch (e) {
-      _fail('Could not connect to $host: $e');
+      final hint = host.endsWith('.local')
+          ? ' Your phone or Wi-Fi extender may not pass on .local names: '
+                'tap Search network or enter the IP address of the filter.'
+          : '';
+      _fail('Could not connect to $host: $e$hint');
     }
   }
 

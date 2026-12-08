@@ -2,14 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import 'filter.dart';
 import 'filter_controller.dart';
+import 'filter_finder.dart';
 import 'filter_store.dart';
 
 /// Connects to an EHEIM professionel 5e filter over Wi-Fi and controls it.
 class FilterPage extends StatefulWidget {
-  const FilterPage({super.key, this.controller});
+  const FilterPage({super.key, this.controller, this.finder});
 
   /// Injected in tests; the page makes and owns one otherwise.
   final FilterController? controller;
+
+  /// Injected in tests; scans the phone's Wi-Fi network otherwise.
+  final FilterFinder? finder;
 
   @override
   State<FilterPage> createState() => _FilterPageState();
@@ -20,6 +24,42 @@ class _FilterPageState extends State<FilterPage> {
       widget.controller ??
       FilterController(store: SharedPreferencesFilterStore());
   final _hostField = TextEditingController(text: eheimDefaultHost);
+  late final FilterFinder _finder = widget.finder ?? FilterFinder();
+
+  bool _searching = false;
+  double? _searchProgress;
+  List<String>? _found;
+
+  Future<void> _search() async {
+    setState(() {
+      _searching = true;
+      _searchProgress = null;
+      _found = null;
+    });
+    List<String> found;
+    try {
+      found = await _finder.find(
+        onProgress: (done, total) {
+          if (mounted && total > 0) {
+            setState(() => _searchProgress = done / total);
+          }
+        },
+      );
+    } on Object {
+      found = const [];
+    }
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _found = found;
+    });
+    if (found.length == 1) _connectTo(found.single);
+  }
+
+  void _connectTo(String host) {
+    _hostField.text = host;
+    _controller.connect(host);
+  }
 
   @override
   void initState() {
@@ -93,9 +133,25 @@ class _FilterPageState extends State<FilterPage> {
                 ),
               ),
             switch (state) {
-              FilterConnectionState.disconnected => FilledButton(
-                onPressed: () => _controller.connect(_hostField.text),
-                child: const Text('Connect'),
+              FilterConnectionState.disconnected => Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _searching
+                          ? null
+                          : () => _controller.connect(_hostField.text),
+                      child: const Text('Connect'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _searching ? null : _search,
+                      icon: const Icon(Icons.search),
+                      label: const Text('Search network'),
+                    ),
+                  ),
+                ],
               ),
               FilterConnectionState.connecting => const FilledButton(
                 onPressed: null,
@@ -106,6 +162,33 @@ class _FilterPageState extends State<FilterPage> {
                 child: const Text('Disconnect'),
               ),
             },
+            if (_searching) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _searchProgress),
+              const SizedBox(height: 4),
+              const Text('Looking for EHEIM devices on this Wi-Fi network…'),
+            ],
+            if (!_searching && state == FilterConnectionState.disconnected)
+              if (_found case final found?) ...[
+                const SizedBox(height: 8),
+                if (found.isEmpty)
+                  const Text(
+                    'No EHEIM device found on this network. Check that the '
+                    'phone is on the same Wi-Fi as the filter and that the '
+                    'extender is not set up as a separate network (router '
+                    'mode or guest network). You can also enter the IP '
+                    'address shown for the filter in your router app.',
+                  )
+                else
+                  for (final host in found)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.wifi),
+                      title: Text(host),
+                      subtitle: const Text('EHEIM digital device'),
+                      onTap: () => _connectTo(host),
+                    ),
+              ],
             if (_controller.savedHost case final saved?) ...[
               const SizedBox(height: 8),
               Row(

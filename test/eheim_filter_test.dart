@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/filter_controller.dart';
+import 'package:aquarium_checker/eheim/filter_finder.dart';
 import 'package:aquarium_checker/eheim/filter_page.dart';
 import 'package:aquarium_checker/eheim/filter_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -264,6 +265,34 @@ void main() {
     expect(find.textContaining('Saved filter'), findsNothing);
     expect(find.text('eheimdigital.local'), findsOneWidget);
     expect(find.text('Connect'), findsOneWidget);
+  });
+
+  testWidgets('filter page finds the filter on the network', (tester) async {
+    final uris = <Uri>[];
+    final controller = FilterController(
+      connector: (uri) async {
+        uris.add(uri);
+        return FakeConnection();
+      },
+    );
+    addTearDown(controller.dispose);
+    final finder = FilterFinder(
+      localAddresses: () async => ['192.168.18.7'],
+      probe: (host) async => host == '192.168.18.143',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FilterPage(controller: controller, finder: finder),
+      ),
+    );
+    await tester.tap(find.text('Search network'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(uris.single.toString(), 'ws://192.168.18.143/ws');
+    expect(find.text('192.168.18.143'), findsWidgets);
+    expect(find.text('Disconnect'), findsOneWidget);
   });
 
   testWidgets('filter page shows the 350 and switches modes', (tester) async {

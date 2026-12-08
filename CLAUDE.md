@@ -35,6 +35,17 @@ aquarium devices from **Chihiros** and **EHEIM**.
   To support a new device type: give its `EheimDeviceType` a `dataTitle` and
   `getDataTitle`, add a status/commands file, a getter on `EheimDevice`, a
   page, and a case in `device_page.dart`.
+- `lib/chihiros/` – Chihiros over Bluetooth LE (`flutter_blue_plus`).
+  Devices speak framed byte commands over the Nordic UART service.
+  - `protocol.dart` – command framing, models recognised by advertised name
+  - `ble.dart` – scanning and connecting (the only `flutter_blue_plus` code)
+  - `device.dart` – one saved device; connects only while its page is open
+  - `devices.dart` – the saved devices (`shared_preferences`)
+  - `add_device_page.dart`, `device_page.dart` – screens
+  The kind (light, dosing pump, CO2 controller, other) is guessed from the
+  name and can be changed by the user. Only lights have controls so far; to
+  support another kind, add its commands to `ChihirosCommands` and a
+  controls widget in `device_page.dart`.
 - `test/` – unit and widget tests
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history

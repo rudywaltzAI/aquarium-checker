@@ -61,24 +61,43 @@ Future<void> showRenameDialog(
   EheimHub hub,
   EheimDevice device,
 ) async {
-  final name = await showDialog<String>(
-    context: context,
-    builder: (_) => _RenameDialog(device),
+  final original = device.info.name.isNotEmpty
+      ? device.info.name
+      : device.modelName;
+  final name = await askForName(
+    context,
+    current: device.title,
+    helper: 'Shown only in this app. EHEIM app name: $original',
+    canReset: device.customName != null,
   );
   if (name != null) hub.rename(device.macAddress, name);
 }
 
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog(this.device);
+/// Asks for a device name. Returns null if cancelled and an empty name if
+/// the user chose Reset (offered when [canReset]).
+Future<String?> askForName(
+  BuildContext context, {
+  required String current,
+  required String helper,
+  required bool canReset,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _RenameDialog(current, helper, canReset),
+);
 
-  final EheimDevice device;
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog(this.current, this.helper, this.canReset);
+
+  final String current;
+  final String helper;
+  final bool canReset;
 
   @override
   State<_RenameDialog> createState() => _RenameDialogState();
 }
 
 class _RenameDialogState extends State<_RenameDialog> {
-  late final _field = TextEditingController(text: widget.device.title);
+  late final _field = TextEditingController(text: widget.current);
 
   @override
   void dispose() {
@@ -88,10 +107,6 @@ class _RenameDialogState extends State<_RenameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final device = widget.device;
-    final original = device.info.name.isNotEmpty
-        ? device.info.name
-        : device.modelName;
     return AlertDialog(
       title: const Text('Rename device'),
       content: TextField(
@@ -100,15 +115,15 @@ class _RenameDialogState extends State<_RenameDialog> {
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(
           labelText: 'Name',
-          helperText: 'Shown only in this app. EHEIM app name: $original',
+          helperText: widget.helper,
           helperMaxLines: 2,
         ),
         onSubmitted: (name) => Navigator.of(context).pop(name),
       ),
       actions: [
-        if (device.customName != null)
+        if (widget.canReset)
           TextButton(
-            // An empty name goes back to the EHEIM app's name.
+            // An empty name goes back to the device's own name.
             onPressed: () => Navigator.of(context).pop(''),
             child: const Text('Reset'),
           ),

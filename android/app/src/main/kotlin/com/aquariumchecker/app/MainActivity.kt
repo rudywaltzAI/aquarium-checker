@@ -53,6 +53,19 @@ class MainActivity : FlutterActivity() {
                             PauseService.stop(appContext)
                             result.success(null)
                         }
+                        "alert" -> {
+                            FilterAlerts.show(
+                                appContext,
+                                call.argument<String>("key") ?: "",
+                                call.argument<String>("title") ?: "",
+                                call.argument<String>("text") ?: "",
+                            )
+                            result.success(null)
+                        }
+                        "dismissAlert" -> {
+                            FilterAlerts.dismiss(appContext, call.arguments as String)
+                            result.success(null)
+                        }
                         "requestNotifications" -> {
                             requestNotifications()
                             result.success(null)
@@ -74,7 +87,7 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
-    /** Asks to show the pause notification (Android 13 and later). */
+    /** Asks to show notifications (Android 13 and later). */
     private fun requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33 &&
             !isFinishing &&

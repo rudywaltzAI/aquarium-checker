@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../background.dart';
+import 'filter.dart';
 import 'hub.dart';
 import 'store.dart';
 
@@ -23,8 +24,12 @@ class EheimNetworks extends ChangeNotifier {
   final EheimStore? store;
   final HubFactory _hubFactory;
 
-  /// Keeps the app running while a filter is paused.
+  /// Keeps the app running while a filter is paused, and shows alerts.
   final BackgroundRunner background;
+
+  /// The fault each filter was last alerted for.
+  final Map<String, FilterError> _alerted = {};
+  bool _askedForNotifications = false;
 
   /// The notification text while running in the background, if it is.
   String? _backgroundText;
@@ -103,6 +108,37 @@ class EheimNetworks extends ChangeNotifier {
   void _onHubChanged() {
     notifyListeners();
     _updateBackground();
+    _updateAlerts();
+  }
+
+  /// Shows a notification when a filter reports a fault, and removes it
+  /// once the filter runs normally again. Works while the app runs, in the
+  /// foreground or in the background.
+  void _updateAlerts() {
+    for (final (_, device) in devices) {
+      final status = device.filter;
+      if (status == null) continue;
+      final mac = device.macAddress;
+      if (!_askedForNotifications) {
+        _askedForNotifications = true;
+        unawaited(background.requestNotifications());
+      }
+      final error = status.error;
+      if (error == null) {
+        if (_alerted.remove(mac) != null) {
+          unawaited(background.dismissAlert(mac));
+        }
+      } else if (_alerted[mac] != error) {
+        _alerted[mac] = error;
+        unawaited(
+          background.alert(
+            mac,
+            '${device.title}: ${error.label}',
+            error.advice,
+          ),
+        );
+      }
+    }
   }
 
   /// Keeps the app running in the background while a filter is paused, so

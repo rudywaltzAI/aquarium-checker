@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 /// Keeps the app running in the background, with an ongoing notification,
-/// while it has work to finish (a paused filter to keep off).
+/// while it has work to finish (a paused filter to keep off), and shows
+/// alerts.
 abstract interface class BackgroundRunner {
   /// Starts running in the background, or changes the notification [text].
   Future<void> show(String text);
@@ -11,6 +12,13 @@ abstract interface class BackgroundRunner {
 
   /// Asks for permission to show the notification, where needed.
   Future<void> requestNotifications();
+
+  /// Shows an alert notification, replacing an earlier one with the same
+  /// [key].
+  Future<void> alert(String key, String title, String text);
+
+  /// Removes the alert with [key], if shown.
+  Future<void> dismissAlert(String key);
 }
 
 /// [BackgroundRunner] on an Android foreground service (`PauseService`).
@@ -28,6 +36,13 @@ class AndroidBackgroundRunner implements BackgroundRunner {
 
   @override
   Future<void> requestNotifications() => _call('requestNotifications');
+
+  @override
+  Future<void> alert(String key, String title, String text) =>
+      _call('alert', {'key': key, 'title': title, 'text': text});
+
+  @override
+  Future<void> dismissAlert(String key) => _call('dismissAlert', key);
 
   Future<void> _call(String method, [Object? argument]) async {
     if (!Platform.isAndroid) return;

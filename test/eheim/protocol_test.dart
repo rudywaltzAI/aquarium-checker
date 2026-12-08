@@ -73,6 +73,40 @@ void main() {
       );
     });
 
+    test('estimates the flow from the pump speed when none is measured', () {
+      final status = FilterStatus.fromJson(filterData());
+      // 50.5 Hz lies between 48 Hz (585 l/h) and 51 Hz (620 l/h).
+      expect(status.nominalFlowLitresPerHour, 614);
+      expect(status.flow(metric: true), (value: 614, estimated: true));
+      expect(status.flowEfficiencyPercent, isNull);
+    });
+
+    test('prefers the measured flow and compares it with the table', () {
+      final status = FilterStatus.fromJson(filterData(dfsFaktor: 2000));
+      expect(status.flow(metric: true), (value: 606, estimated: false));
+      expect(status.flowEfficiencyPercent, 99);
+    });
+
+    test('reads faults from the pump mode', () {
+      expect(FilterStatus.fromJson(filterData()).error, isNull);
+      final stuck = FilterStatus.fromJson(filterData(pumpMode: 0x0200 | 1));
+      expect(stuck.error, FilterError.rotorStuck);
+      expect(stuck.mode, FilterMode.constantFlow);
+      expect(
+        FilterStatus.fromJson(filterData(pumpMode: 0x0300 | 16)).error,
+        FilterError.airInFilter,
+      );
+      expect(
+        FilterStatus.fromJson(filterData(pumpMode: 0x0700 | 16)).error,
+        FilterError.unknown,
+      );
+      // Calibration bits are not a fault.
+      expect(
+        FilterStatus.fromJson(filterData(pumpMode: 0x1000 | 16)).error,
+        isNull,
+      );
+    });
+
     test('350 has 15 speed and flow steps', () {
       const model = EheimFilterModel.professionel5e350;
       expect(model.manualSpeedsHz, hasLength(15));

@@ -165,4 +165,11 @@ class FakeBackground implements BackgroundRunner {
 
   @override
   Future<void> requestNotifications() async => calls.add('ask');
+
+  @override
+  Future<void> alert(String key, String title, String text) async =>
+      calls.add('alert $key $title: $text');
+
+  @override
+  Future<void> dismissAlert(String key) async => calls.add('dismiss $key');
 }

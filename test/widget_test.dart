@@ -94,6 +94,19 @@ void main() {
     );
   });
 
+  testWidgets('filter page shows a fault and the estimated flow', (
+    tester,
+  ) async {
+    await _showDevice(tester, 'Living room filter', [
+      usrdta(),
+      filterData(pumpMode: 0x0300 | 16),
+    ]);
+
+    expect(find.text('Air in the filter'), findsOneWidget);
+    expect(find.text('Flow (estimated)'), findsOneWidget);
+    expect(find.text('≈ 614 l/h'), findsOneWidget);
+  });
+
   testWidgets('filter page pauses the filter', (tester) async {
     final connection = await _showDevice(tester, 'Living room filter', [
       usrdta(),

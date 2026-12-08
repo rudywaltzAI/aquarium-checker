@@ -33,6 +33,7 @@ IconData deviceIcon(EheimDeviceType? type) => switch (type) {
 /// A short status line for the device list.
 String deviceSummary(EheimHub hub, EheimDevice device) {
   if (device.filter case final filter?) {
+    if (filter.error case final error?) return '⚠ ${error.label}';
     if (hub.pausedUntil(device.macAddress) case final until?) {
       return 'Paused until ${formatTimeOfDay(until.hour * 60 + until.minute)}';
     }

@@ -1,4 +1,5 @@
 import 'package:aquarium_checker/eheim/hub.dart';
+import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
 import 'package:aquarium_checker/eheim/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,6 +99,35 @@ void main() {
     connections['10.0.0.9']!.receive(usrdta(mac: feederMac, version: 6));
     await pumpEventQueue();
     expect(added.device(feederMac)!.title, 'Feeder');
+  });
+
+  test('alerts when a filter reports a fault, once', () async {
+    final background = FakeBackground();
+    final connection = FakeConnection();
+    final networks = EheimNetworks(
+      store: MemoryEheimStore(['10.0.0.7']),
+      hubFactory: (host) => fakeHub(connection, host: host),
+      background: background,
+    );
+    addTearDown(networks.dispose);
+    await networks.restore();
+    connection.receive(usrdta());
+    connection.receive(filterData());
+    await pumpEventQueue();
+    expect(background.calls, ['ask']);
+
+    connection.receive(filterData(pumpMode: 0x0200 | 16));
+    connection.receive(filterData(pumpMode: 0x0200 | 16));
+    await pumpEventQueue();
+    expect(background.calls, [
+      'ask',
+      'alert $filterMac Living room filter: Rotor stuck: '
+          '${FilterError.rotorStuck.advice}',
+    ]);
+
+    connection.receive(filterData());
+    await pumpEventQueue();
+    expect(background.calls.last, 'dismiss $filterMac');
   });
 
   test('runs in the background while a filter is paused', () async {

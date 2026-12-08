@@ -34,10 +34,17 @@ class _FilterView extends StatelessWidget {
     final mode = status.mode;
     final mac = device.macAddress;
     final metric = device.info.metric;
-    final flow = status.actualFlow(metric: metric);
+    final flow = status.flow(metric: metric);
+    final unit = metric ? 'l/h' : 'gal/h';
+    final efficiency = status.flowEfficiencyPercent;
+    final error = status.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (error != null) ...[
+          FilterErrorCard(error),
+          const SizedBox(height: 16),
+        ],
         Card(
           child: Column(
             children: [
@@ -60,7 +67,21 @@ class _FilterView extends StatelessWidget {
                 '${formatNumber(status.currentSpeedHz)} Hz',
               ),
               if (flow != null)
-                InfoTile('Flow', '$flow ${metric ? 'l/h' : 'gal/h'}'),
+                InfoTile(
+                  flow.estimated ? 'Flow (estimated)' : 'Flow',
+                  '${flow.estimated ? '≈ ' : ''}${flow.value} $unit',
+                ),
+              if (efficiency != null)
+                ListTile(
+                  dense: true,
+                  title: const Text('Flow vs. clean filter'),
+                  trailing: Text('$efficiency %'),
+                  subtitle: const Text(
+                    'Measured flow as a share of EHEIM\'s figure for this '
+                    'pump speed. If it keeps falling over the weeks, the '
+                    'filter media need cleaning.',
+                  ),
+                ),
               InfoTile('Next service in', '${status.serviceHours} h'),
               InfoTile('Running time', formatMinutes(status.runTimeMinutes)),
               if (!status.isActive &&
@@ -117,6 +138,27 @@ class _FilterView extends StatelessWidget {
             '${mode!.label} mode runs with the settings stored on the filter.',
           ),
       ],
+    );
+  }
+}
+
+/// Shows a fault the filter reports, with what to check.
+class FilterErrorCard extends StatelessWidget {
+  const FilterErrorCard(this.error, {super.key});
+
+  final FilterError error;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.errorContainer,
+      child: ListTile(
+        leading: Icon(Icons.warning_amber, color: colors.onErrorContainer),
+        title: Text(error.label),
+        subtitle: Text(error.advice),
+        textColor: colors.onErrorContainer,
+      ),
     );
   }
 }

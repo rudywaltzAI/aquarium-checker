@@ -119,6 +119,44 @@ enum FilterMode {
   }
 }
 
+/// Faults a professionel 5e filter reports in `pumpMode & 0x0F00`.
+enum FilterError {
+  rotorStuck(
+    0x0200,
+    'Rotor stuck',
+    'The pump cannot turn. Unplug the filter and check the rotor and the '
+        'pump chamber for dirt or snails.',
+  ),
+  airInFilter(
+    0x0300,
+    'Air in the filter',
+    'The pump is drawing air. Check the water level, hoses and seals, then '
+        'prime the filter.',
+  ),
+  temperature(
+    0x0500,
+    'Temperature fault',
+    'The pump is too hot. Check that water is flowing through the filter.',
+  ),
+  unknown(-1, 'Filter fault', 'Check the filter and the EHEIM app.');
+
+  const FilterError(this.code, this.label, this.advice);
+
+  final int code;
+  final String label;
+  final String advice;
+
+  /// The fault in a FILTER_DATA `pumpMode`, or null if there is none.
+  static FilterError? fromPumpMode(int pumpMode) {
+    final code = pumpMode & 0x0F00;
+    if (code == 0) return null;
+    for (final error in values) {
+      if (error.code == code) return error;
+    }
+    return unknown;
+  }
+}
+
 /// The state of a professionel 5e filter from a FILTER_DATA message.
 class FilterStatus {
   FilterStatus.fromJson(Map<String, dynamic> json)
@@ -127,6 +165,7 @@ class FilterStatus {
       model = EheimFilterModel.fromFilterVersion(eheimInt(json['version'])),
       isActive = eheimInt(json['filterActive']) != 0,
       mode = FilterMode.fromPumpMode(eheimInt(json['pumpMode'])),
+      error = FilterError.fromPumpMode(eheimInt(json['pumpMode'])),
       currentSpeedHz = eheimInt(json['freq']) / 100,
       _flowFactor = eheimInt(json['dfsFaktor']),
       manualSpeedHz = eheimInt(json['freqSoll']) / 100,
@@ -145,6 +184,9 @@ class FilterStatus {
 
   /// Null for a mode this app does not know yet.
   final FilterMode? mode;
+
+  /// The fault the filter reports, or null if it runs normally.
+  final FilterError? error;
   final double currentSpeedHz;
 
   /// `dfsFaktor`: turns the pump speed into a flow rate. The filter reports 0
@@ -162,8 +204,57 @@ class FilterStatus {
   }
 
   /// [actualFlowLitresPerHour] in the unit the device is set to.
-  int? actualFlow({required bool metric}) {
-    final litres = actualFlowLitresPerHour;
+  int? actualFlow({required bool metric}) =>
+      _inUnit(actualFlowLitresPerHour, metric: metric);
+
+  /// The flow EHEIM's tables give for the current pump speed, in litres per
+  /// hour, or null for an unknown model. It assumes clean filter media, so
+  /// the real flow can be lower.
+  ///
+  /// The tables pair each manual speed step with a constant flow step;
+  /// speeds between steps are interpolated, from 0 l/h at 0 Hz.
+  int? get nominalFlowLitresPerHour {
+    final model = this.model;
+    if (model == null) return null;
+    if (!isActive) return 0;
+    final speeds = [0.0, ...model.manualSpeedsHz];
+    final flows = [0, ...model.flowStepsLitresPerHour];
+    final speed = currentSpeedHz;
+    if (speed >= speeds.last) return flows.last;
+    if (speed <= 0) return 0;
+    var upper = 1;
+    while (speeds[upper] < speed) {
+      upper++;
+    }
+    final lower = upper - 1;
+    final share = (speed - speeds[lower]) / (speeds[upper] - speeds[lower]);
+    return (flows[lower] + share * (flows[upper] - flows[lower])).floor();
+  }
+
+  /// The flow to show, in the device's unit: the measured flow if the filter
+  /// reports one, else the [nominalFlowLitresPerHour] estimate. The flag
+  /// tells which.
+  ({int value, bool estimated})? flow({required bool metric}) {
+    if (actualFlow(metric: metric) case final measured?) {
+      return (value: measured, estimated: false);
+    }
+    if (_inUnit(nominalFlowLitresPerHour, metric: metric) case final nominal?) {
+      return (value: nominal, estimated: true);
+    }
+    return null;
+  }
+
+  /// The measured flow as a share of what clean media would give at the
+  /// current speed, in percent, or null if either is unknown. A share that
+  /// falls over weeks hints that the media need cleaning.
+  int? get flowEfficiencyPercent {
+    final measured = actualFlowLitresPerHour;
+    final nominal = nominalFlowLitresPerHour;
+    if (measured == null || nominal == null || nominal <= 0) return null;
+    return (measured * 100 / nominal).round();
+  }
+
+  static int? _inUnit(int? litres, {required bool metric}) {
     if (litres == null || metric) return litres;
     return (litres / 3.785411784).round();
   }

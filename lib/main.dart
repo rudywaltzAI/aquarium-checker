@@ -6,6 +6,7 @@ import 'chihiros/device_page.dart';
 import 'chihiros/devices.dart';
 import 'eheim/add_device_page.dart';
 import 'eheim/device_page.dart';
+import 'eheim/flow_history.dart';
 import 'eheim/hub.dart';
 import 'eheim/networks.dart';
 import 'eheim/store.dart';
@@ -49,7 +50,11 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final EheimNetworks _networks =
-      widget.networks ?? EheimNetworks(store: SharedPreferencesEheimStore());
+      widget.networks ??
+      EheimNetworks(
+        store: SharedPreferencesEheimStore(),
+        flowHistory: FlowHistory(store: SharedPreferencesFlowHistoryStore()),
+      );
   late final ChihirosDevices _chihiros =
       widget.chihiros ??
       ChihirosDevices(store: SharedPreferencesChihirosStore());

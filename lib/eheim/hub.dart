@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'feeder.dart';
 import 'filter.dart';
+import 'flow_history.dart';
 import 'heater.dart';
 import 'local_network.dart';
 import 'protocol.dart';
@@ -102,6 +103,9 @@ class EheimHub extends ChangeNotifier {
 
   /// Called after [rename], to keep the name.
   void Function(String mac, String? name)? onRenamed;
+
+  /// The hourly flow record of the filters, if kept.
+  FlowHistory? flowHistory;
 
   final Map<String, EheimDevice> _devices = {};
   final Set<String> _requestedMacs = {};

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'filter.dart';
+import 'flow_chart.dart';
 import 'hub.dart';
 import 'widgets.dart';
 
@@ -146,6 +147,10 @@ class _FilterView extends StatelessWidget {
           Text(
             '${mode!.label} mode runs with the settings stored on the filter.',
           ),
+        if (hub.flowHistory case final history?) ...[
+          const SizedBox(height: 16),
+          FlowHistoryCard(history: history, macAddress: mac, metric: metric),
+        ],
       ],
     );
   }

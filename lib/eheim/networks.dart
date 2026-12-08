@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../background.dart';
 import 'filter.dart';
+import 'flow_history.dart';
 import 'hub.dart';
 import 'store.dart';
 
@@ -19,13 +20,18 @@ class EheimNetworks extends ChangeNotifier {
     this.store,
     HubFactory? hubFactory,
     this.background = const AndroidBackgroundRunner(),
-  }) : _hubFactory = hubFactory ?? EheimHub.new;
+    FlowHistory? flowHistory,
+  }) : _hubFactory = hubFactory ?? EheimHub.new,
+       flowHistory = flowHistory ?? FlowHistory();
 
   final EheimStore? store;
   final HubFactory _hubFactory;
 
   /// Keeps the app running while a filter is paused, and shows alerts.
   final BackgroundRunner background;
+
+  /// The hourly flow record of the filters.
+  final FlowHistory flowHistory;
 
   /// The fault each filter was last alerted for.
   final Map<String, FilterError> _alerted = {};
@@ -109,6 +115,9 @@ class EheimNetworks extends ChangeNotifier {
     notifyListeners();
     _updateBackground();
     _updateAlerts();
+    for (final (_, device) in devices) {
+      if (device.filter case final status?) flowHistory.record(status);
+    }
   }
 
   /// Shows a notification when a filter reports a fault, and removes it
@@ -178,7 +187,8 @@ class EheimNetworks extends ChangeNotifier {
 
   EheimHub _withNames(EheimHub hub) => hub
     ..customNameFor = ((mac) => _names[mac])
-    ..onRenamed = _renamed;
+    ..onRenamed = _renamed
+    ..flowHistory = flowHistory;
 
   /// Keeps a name given on [EheimHub.rename] and shows it in every network
   /// the device is reached through.
@@ -217,6 +227,7 @@ class EheimNetworks extends ChangeNotifier {
       hub.dispose();
     }
     _hubs.clear();
+    flowHistory.dispose();
     super.dispose();
   }
 }

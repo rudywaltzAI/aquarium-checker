@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'filter.dart';
+import 'filter_store.dart';
 
 /// An open connection to an EHEIM digital device.
 abstract interface class EheimConnection {
@@ -23,14 +24,24 @@ enum FilterConnectionState { disconnected, connecting, connected }
 
 /// Connects to an EHEIM digital network over Wi-Fi, finds the professionel 5e
 /// filter in it and keeps its [status] up to date.
+///
+/// With a [store], the address of the last filter found is saved, so the app
+/// can reconnect to it with [restore].
 class FilterController extends ChangeNotifier {
   FilterController({
     EheimConnector? connector,
+    this.store,
     this.pollInterval = const Duration(seconds: 5),
   }) : _connector = connector ?? _webSocketConnector;
 
   final EheimConnector _connector;
+  final FilterStore? store;
   final Duration pollInterval;
+
+  /// The address of the saved filter, if there is one.
+  String? savedHost;
+
+  String? _host;
 
   EheimConnection? _connection;
   StreamSubscription<dynamic>? _subscription;
@@ -47,14 +58,39 @@ class FilterController extends ChangeNotifier {
 
   final Set<String> _requestedMacs = {};
 
+  /// Loads the saved filter address and connects to it. Returns the address,
+  /// or null if no filter is saved.
+  Future<String?> restore() async {
+    final String? host;
+    try {
+      host = await store?.loadHost();
+    } on Object {
+      return null;
+    }
+    if (host == null || host.isEmpty) return null;
+    savedHost = host;
+    notifyListeners();
+    await connect(host);
+    return host;
+  }
+
+  /// Removes the saved filter address.
+  Future<void> forget() async {
+    savedHost = null;
+    notifyListeners();
+    await store?.clear();
+  }
+
   Future<void> connect(String host) async {
     await disconnect();
+    host = host.trim();
+    _host = host;
     connectionState = FilterConnectionState.connecting;
     error = null;
     notifyListeners();
     try {
       final connection = await _connector(
-        Uri(scheme: 'ws', host: host.trim(), path: '/ws'),
+        Uri(scheme: 'ws', host: host, path: '/ws'),
       );
       _connection = connection;
       _subscription = connection.messages.listen(
@@ -77,10 +113,9 @@ class FilterController extends ChangeNotifier {
     _pollTimer?.cancel();
     _pollTimer = null;
     final connection = _connection;
+    final subscription = _subscription;
     _connection = null;
-    await _subscription?.cancel();
     _subscription = null;
-    await connection?.close();
     _requestedMacs.clear();
     device = null;
     status = null;
@@ -88,6 +123,8 @@ class FilterController extends ChangeNotifier {
       connectionState = FilterConnectionState.disconnected;
       notifyListeners();
     }
+    await subscription?.cancel();
+    await connection?.close();
   }
 
   /// Asks the filter for its current state.
@@ -163,6 +200,7 @@ class FilterController extends ChangeNotifier {
         if (!info.isExternalFilter) return false;
         device = info;
         refresh();
+        _saveHost();
         return true;
       case 'FILTER_DATA':
         if (device == null) {
@@ -177,6 +215,14 @@ class FilterController extends ChangeNotifier {
         return true;
     }
     return false;
+  }
+
+  /// Remembers the address once a filter has really been found there.
+  void _saveHost() {
+    final host = _host;
+    if (host == null || host == savedHost || store == null) return;
+    savedHost = host;
+    store!.saveHost(host).catchError((Object _) {});
   }
 
   void _send(Map<String, dynamic> message) {

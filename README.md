@@ -8,7 +8,9 @@ devices.
 - **EHEIM professionel 5e 350** external filter (Wi-Fi): on/off, mode
   (manual, constant flow, pulse, bio), pump speed and flow rate, service and
   running time. Your phone must be on the same Wi-Fi as the filter; connect to
-  `eheimdigital.local` or the filter's IP address.
+  `eheimdigital.local` or the filter's IP address. The app remembers the
+  filter once it has found it and reconnects when you open the screen;
+  **Forget** removes it.
 
 ## Get the app on your phone
 

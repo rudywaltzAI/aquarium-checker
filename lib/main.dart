@@ -11,6 +11,7 @@ import 'eheim/hub.dart';
 import 'eheim/networks.dart';
 import 'eheim/store.dart';
 import 'eheim/widgets.dart';
+import 'settings_page.dart';
 
 void main() {
   runApp(const AquariumCheckerApp());
@@ -120,7 +121,20 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Aquarium Checker')),
+      appBar: AppBar(
+        title: const Text('Aquarium Checker'),
+        actions: [
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsPage(networks: _networks),
+              ),
+            ),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _addDevices,
         icon: const Icon(Icons.add),

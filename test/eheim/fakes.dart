@@ -147,6 +147,14 @@ class MemoryEheimStore implements EheimStore {
   Future<void> saveNames(Map<String, String> names) async =>
       this.names = {...names};
 
+  bool keepRunning = false;
+
+  @override
+  Future<bool> loadKeepRunning() async => keepRunning;
+
+  @override
+  Future<void> saveKeepRunning(bool on) async => keepRunning = on;
+
   @override
   Future<List<String>> loadHosts() async => hosts;
 
@@ -158,7 +166,11 @@ class FakeBackground implements BackgroundRunner {
   final calls = <String>[];
 
   @override
-  Future<void> show(String text) async => calls.add('show $text');
+  Future<void> show(
+    String title,
+    String detail, {
+    bool watching = false,
+  }) async => calls.add('show $title');
 
   @override
   Future<void> stop() async => calls.add('stop');

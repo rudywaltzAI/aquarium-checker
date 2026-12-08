@@ -33,6 +33,18 @@ class EheimNetworks extends ChangeNotifier {
   /// The hourly flow record of the filters.
   final FlowHistory flowHistory;
 
+  /// Whether the app keeps running in the background, with an ongoing
+  /// notification, to watch the filters: fault alerts and the hourly flow
+  /// record then keep working when the app is closed.
+  bool get keepRunning => _keepRunning;
+  bool _keepRunning = false;
+
+  /// Renews the background locks and reconnects lost networks.
+  Timer? _watchTimer;
+
+  /// How often lost networks are reconnected while [keepRunning].
+  static const reconnectInterval = Duration(minutes: 1);
+
   /// The fault each filter was last alerted for.
   final Map<String, FilterError> _alerted = {};
   bool _askedForNotifications = false;
@@ -72,9 +84,11 @@ class EheimNetworks extends ChangeNotifier {
     try {
       hosts = await store?.loadHosts() ?? const [];
       _names.addAll(await store?.loadNames() ?? const {});
+      _keepRunning = await store?.loadKeepRunning() ?? false;
     } on Object {
       hosts = const [];
     }
+    _updateBackground();
     final added = [
       for (final host in hosts)
         if (hubFor(host) == null) _attach(_hubFactory(host)),
@@ -97,6 +111,7 @@ class EheimNetworks extends ChangeNotifier {
     }
     _attach(hub);
     notifyListeners();
+    _updateBackground();
     await _save();
     return hub;
   }
@@ -109,6 +124,19 @@ class EheimNetworks extends ChangeNotifier {
     notifyListeners();
     _updateBackground();
     await _save();
+  }
+
+  /// Turns [keepRunning] on or off, and keeps the choice.
+  Future<void> setKeepRunning(bool on) async {
+    if (on == _keepRunning) return;
+    _keepRunning = on;
+    notifyListeners();
+    _updateBackground();
+    try {
+      await store?.saveKeepRunning(on);
+    } on Object {
+      // Not saved: applies until the app closes.
+    }
   }
 
   void _onHubChanged() {
@@ -151,7 +179,8 @@ class EheimNetworks extends ChangeNotifier {
   }
 
   /// Keeps the app running in the background while a filter is paused, so
-  /// the pause outlasts the filter's own restart.
+  /// the pause outlasts the filter's own restart, or always if
+  /// [keepRunning].
   void _updateBackground() {
     final paused = [
       for (final hub in _hubs)
@@ -160,7 +189,7 @@ class EheimNetworks extends ChangeNotifier {
     ];
     final String? text;
     if (paused.isEmpty) {
-      text = null;
+      text = _keepRunning && _hubs.isNotEmpty ? watchingTitle : null;
     } else if (paused.length == 1) {
       text = '${paused.single.$1} paused until ${_time(paused.single.$2)}';
     } else {
@@ -169,6 +198,7 @@ class EheimNetworks extends ChangeNotifier {
           .reduce((a, b) => a.isAfter(b) ? a : b);
       text = '${paused.length} filters paused, until ${_time(last)}';
     }
+    _updateWatchTimer(text != null);
     if (text == _backgroundText) return;
     final starting = _backgroundText == null;
     _backgroundText = text;
@@ -176,7 +206,39 @@ class EheimNetworks extends ChangeNotifier {
       unawaited(background.stop());
     } else {
       if (starting) unawaited(background.requestNotifications());
-      unawaited(background.show(text));
+      unawaited(
+        background.show(text, _detail(text), watching: text == watchingTitle),
+      );
+    }
+  }
+
+  /// The notification title while the app only watches the filters.
+  static const watchingTitle = 'Watching your filters';
+
+  static String _detail(String title) => title == watchingTitle
+      ? 'Fault alerts and the hourly flow record keep working.'
+      : 'Aquarium Checker keeps it off until then.';
+
+  void _updateWatchTimer(bool running) {
+    if (!running) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      return;
+    }
+    _watchTimer ??= Timer.periodic(reconnectInterval, (timer) => _watch(timer));
+  }
+
+  void _watch(Timer timer) {
+    if (_keepRunning) {
+      for (final hub in _hubs) {
+        if (hub.state == HubState.disconnected) unawaited(hub.connect());
+      }
+    }
+    // The wake and Wi-Fi locks lapse after a day: renew them twice a day.
+    if (_backgroundText case final text? when timer.tick % (12 * 60) == 0) {
+      unawaited(
+        background.show(text, _detail(text), watching: text == watchingTitle),
+      );
     }
   }
 
@@ -222,6 +284,7 @@ class EheimNetworks extends ChangeNotifier {
   @override
   void dispose() {
     if (_backgroundText != null) unawaited(background.stop());
+    _watchTimer?.cancel();
     for (final hub in _hubs) {
       hub.removeListener(_onHubChanged);
       hub.dispose();

@@ -6,8 +6,12 @@ import 'package:flutter/services.dart';
 /// while it has work to finish (a paused filter to keep off), and shows
 /// alerts.
 abstract interface class BackgroundRunner {
-  /// Starts running in the background, or changes the notification [text].
-  Future<void> show(String text);
+  /// Starts running in the background, or changes the notification: [title]
+  /// and the line under it, [detail]. Also renews the wake and Wi-Fi locks,
+  /// which lapse after a day.
+  /// [watching] picks the icon: watching the filters rather than keeping
+  /// one paused.
+  Future<void> show(String title, String detail, {bool watching = false});
   Future<void> stop();
 
   /// Asks for permission to show the notification, where needed.
@@ -29,7 +33,8 @@ class AndroidBackgroundRunner implements BackgroundRunner {
   static const _channel = MethodChannel('aquarium_checker/background');
 
   @override
-  Future<void> show(String text) => _call('show', text);
+  Future<void> show(String title, String detail, {bool watching = false}) =>
+      _call('show', {'title': title, 'text': detail, 'watching': watching});
 
   @override
   Future<void> stop() => _call('stop');

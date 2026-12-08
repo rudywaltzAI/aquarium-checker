@@ -31,6 +31,8 @@ aquarium devices from **Chihiros** and **EHEIM**.
   - `hub.dart` – one connection to a mesh; finds its devices and polls them
   - `networks.dart`, `store.dart` – the saved meshes (`shared_preferences`)
   - `finder.dart` – scans the Wi-Fi subnet when `.local` does not resolve
+  - `flow_history.dart`, `flow_chart.dart` – hourly record of each filter's
+    flow vs. clean filter, and its chart
   - `*_page.dart`, `widgets.dart` – screens
   To support a new device type: give its `EheimDeviceType` a `dataTitle` and
   `getDataTitle`, add a status/commands file, a getter on `EheimDevice`, a
@@ -47,9 +49,11 @@ aquarium devices from **Chihiros** and **EHEIM**.
   support another kind, add its commands to `ChihirosCommands` and a
   controls widget in `device_page.dart`.
 - `lib/background.dart` + `android/.../PauseService.kt` – while a filter is
-  paused, a foreground service (ongoing notification, wake and Wi-Fi locks)
-  keeps the app running; `MainActivity` keeps one cached Flutter engine, so
-  Dart keeps running when the screen is closed or swiped away.
+  paused, or always if "Keep running in the background" is on
+  (`settings_page.dart`), a foreground service (ongoing notification, wake
+  and Wi-Fi locks) keeps the app running; `MainActivity` keeps one cached
+  Flutter engine, so Dart keeps running when the screen is closed or swiped
+  away. `FilterAlerts.kt` shows filter fault notifications.
 - `test/` – unit and widget tests
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history

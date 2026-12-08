@@ -46,7 +46,12 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "show" -> {
-                            PauseService.show(appContext, call.arguments as String)
+                            PauseService.show(
+                                appContext,
+                                call.argument<String>("title") ?: "",
+                                call.argument<String>("text") ?: "",
+                                call.argument<Boolean>("watching") ?: false,
+                            )
                             result.success(null)
                         }
                         "stop" -> {

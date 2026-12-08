@@ -10,6 +10,10 @@ abstract interface class EheimStore {
   /// Names the user gave devices in this app, by MAC address.
   Future<Map<String, String>> loadNames();
   Future<void> saveNames(Map<String, String> names);
+
+  /// Whether the app keeps running in the background to watch the filters.
+  Future<bool> loadKeepRunning();
+  Future<void> saveKeepRunning(bool on);
 }
 
 /// [EheimStore] on the phone's app preferences.
@@ -19,6 +23,7 @@ class SharedPreferencesEheimStore implements EheimStore {
 
   static const _hostsKey = 'eheim_hosts';
   static const _namesKey = 'eheim_device_names';
+  static const _keepRunningKey = 'eheim_keep_running';
 
   /// Where earlier versions kept the address of their single filter.
   static const _legacyHostKey = 'eheim_filter_host';
@@ -58,4 +63,12 @@ class SharedPreferencesEheimStore implements EheimStore {
   @override
   Future<void> saveNames(Map<String, String> names) =>
       _preferences.setString(_namesKey, jsonEncode(names));
+
+  @override
+  Future<bool> loadKeepRunning() async =>
+      await _preferences.getBool(_keepRunningKey) ?? false;
+
+  @override
+  Future<void> saveKeepRunning(bool on) =>
+      _preferences.setBool(_keepRunningKey, on);
 }

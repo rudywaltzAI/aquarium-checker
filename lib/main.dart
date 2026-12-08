@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'devices.dart';
+import 'eheim/filter_page.dart';
 
 void main() {
   runApp(const AquariumCheckerApp());
@@ -38,6 +39,16 @@ class HomePage extends StatelessWidget {
               title: Text(brand.displayName),
               subtitle: Text('Connects over ${brand.connection.label}'),
             ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.filter_alt),
+            title: const Text('EHEIM professionel 5e 350'),
+            subtitle: const Text('External filter · Wi-Fi'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const FilterPage())),
+          ),
         ],
       ),
     );

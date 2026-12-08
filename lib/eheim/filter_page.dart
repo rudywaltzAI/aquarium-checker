@@ -82,8 +82,17 @@ class _FilterView extends StatelessWidget {
                     'filter media need cleaning.',
                   ),
                 ),
-              InfoTile('Next service in', '${status.serviceHours} h'),
-              InfoTile('Running time', formatMinutes(status.runTimeMinutes)),
+              InfoTile(
+                'Next service',
+                status.serviceHours > 0
+                    ? '${formatDate(DateTime.now().add(Duration(hours: status.serviceHours)))}'
+                          ' · in ${status.serviceHours} h'
+                    : 'Due now',
+              ),
+              InfoTile(
+                'Running time',
+                formatRunningTime(status.runTimeMinutes),
+              ),
               if (!status.isActive &&
                   status.turnOffTimeSeconds > 0 &&
                   hub.pausedUntil(mac) == null)

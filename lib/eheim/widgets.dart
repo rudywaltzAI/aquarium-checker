@@ -265,6 +265,37 @@ String formatMinutes(int minutes) {
   return hours > 0 ? '$hours h ${minutes % 60} min' : '$minutes min';
 }
 
+/// A long time as `1 y 2345 h 12 min` (a year counted as 365 days).
+String formatRunningTime(int minutes) {
+  const minutesPerYear = 365 * 24 * 60;
+  final years = minutes ~/ minutesPerYear;
+  final rest = minutes % minutesPerYear;
+  return [
+    if (years > 0) '$years y',
+    if (years > 0 || rest >= 60) '${rest ~/ 60} h',
+    '${rest % 60} min',
+  ].join(' ');
+}
+
+/// A date as `14 Jan 2027`.
+String formatDate(DateTime date) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${date.day} ${months[date.month - 1]} ${date.year}';
+}
+
 /// Minutes after midnight as `08:30`.
 String formatTimeOfDay(int minutes) {
   String two(int n) => n.toString().padLeft(2, '0');

@@ -34,6 +34,7 @@ class _FilterView extends StatelessWidget {
     final mode = status.mode;
     final mac = device.macAddress;
     final metric = device.info.metric;
+    final flow = status.actualFlow(metric: metric);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -58,6 +59,8 @@ class _FilterView extends StatelessWidget {
                 'Pump speed',
                 '${formatNumber(status.currentSpeedHz)} Hz',
               ),
+              if (flow != null)
+                InfoTile('Flow', '$flow ${metric ? 'l/h' : 'gal/h'}'),
               InfoTile('Next service in', '${status.serviceHours} h'),
               InfoTile('Running time', formatMinutes(status.runTimeMinutes)),
               if (!status.isActive &&

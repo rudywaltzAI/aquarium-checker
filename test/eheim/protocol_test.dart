@@ -55,6 +55,24 @@ void main() {
       expect(status.serviceHours, 1234);
     });
 
+    test('reads the measured flow', () {
+      // 5050 (50.5 Hz) * 2000 * 60 / 1e6 = 606 l/h.
+      final status = FilterStatus.fromJson(
+        filterData(pumpMode: 1, dfsFaktor: 2000),
+      );
+      expect(status.actualFlowLitresPerHour, 606);
+      expect(status.actualFlow(metric: false), 160);
+    });
+
+    test('has no measured flow without a flow factor', () {
+      expect(FilterStatus.fromJson(filterData()).actualFlowLitresPerHour, null);
+      expect(
+        FilterStatus.fromJson(filterData(filterActive: 0, dfsFaktor: 2000))
+            .actualFlowLitresPerHour,
+        0,
+      );
+    });
+
     test('350 has 15 speed and flow steps', () {
       const model = EheimFilterModel.professionel5e350;
       expect(model.manualSpeedsHz, hasLength(15));

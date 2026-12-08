@@ -128,6 +128,7 @@ class FilterStatus {
       isActive = eheimInt(json['filterActive']) != 0,
       mode = FilterMode.fromPumpMode(eheimInt(json['pumpMode'])),
       currentSpeedHz = eheimInt(json['freq']) / 100,
+      _flowFactor = eheimInt(json['dfsFaktor']),
       manualSpeedHz = eheimInt(json['freqSoll']) / 100,
       flowStep = eheimInt(json['sollStep']),
       serviceHours = eheimInt(json['serviceHour']),
@@ -145,6 +146,27 @@ class FilterStatus {
   /// Null for a mode this app does not know yet.
   final FilterMode? mode;
   final double currentSpeedHz;
+
+  /// `dfsFaktor`: turns the pump speed into a flow rate. The filter reports 0
+  /// when it does not measure the flow, for example in manual mode.
+  final int _flowFactor;
+
+  /// The flow the filter measures, in litres per hour, or null if it reports
+  /// none. As in EHEIM's own app this can be below the set constant flow, for
+  /// example when the filter media are clogged.
+  int? get actualFlowLitresPerHour {
+    if (!isActive) return 0;
+    if (_flowFactor <= 0) return null;
+    final flow = (currentSpeedHz * 100 * _flowFactor * 60 / 1000000).floor();
+    return flow > 0 ? flow : null;
+  }
+
+  /// [actualFlowLitresPerHour] in the unit the device is set to.
+  int? actualFlow({required bool metric}) {
+    final litres = actualFlowLitresPerHour;
+    if (litres == null || metric) return litres;
+    return (litres / 3.785411784).round();
+  }
 
   /// Target speed in manual mode.
   final double manualSpeedHz;

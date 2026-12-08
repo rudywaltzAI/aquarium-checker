@@ -30,6 +30,7 @@ Map<String, dynamic> filterData({
   int filterActive = 1,
   int freqSoll = 5100,
   int turnOffTime = 0,
+  int dfsFaktor = 0,
 }) => {
   'title': 'FILTER_DATA',
   'from': filterMac,
@@ -37,6 +38,7 @@ Map<String, dynamic> filterData({
   'filterActive': filterActive,
   'pumpMode': pumpMode,
   'freq': 5050,
+  'dfsFaktor': dfsFaktor,
   'freqSoll': freqSoll,
   'sollStep': 4,
   'serviceHour': 1234,

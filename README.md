@@ -3,6 +3,13 @@
 Android app (iOS planned) to connect to and manage Chihiros and EHEIM aquarium
 devices.
 
+## Supported devices
+
+- **EHEIM professionel 5e 350** external filter (Wi-Fi): on/off, mode
+  (manual, constant flow, pulse, bio), pump speed and flow rate, service and
+  running time. Your phone must be on the same Wi-Fi as the filter; connect to
+  `eheimdigital.local` or the filter's IP address.
+
 ## Get the app on your phone
 
 Every push that passes the checks publishes a new version under

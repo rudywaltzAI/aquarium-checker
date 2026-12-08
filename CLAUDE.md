@@ -21,6 +21,10 @@ aquarium devices from **Chihiros** and **EHEIM**.
 ## Layout
 
 - `lib/` – app code (`main.dart` entry point, `devices.dart` brand model)
+- `lib/eheim/` – EHEIM digital Wi-Fi protocol (`filter.dart`), connection
+  (`filter_controller.dart`) and screen (`filter_page.dart`) for the
+  professionel 5e 350 filter. The device speaks JSON over `ws://<host>/ws`
+  (default host `eheimdigital.local`).
 - `test/` – unit and widget tests
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history

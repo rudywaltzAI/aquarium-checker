@@ -46,13 +46,15 @@ Run format, analyze and test before every commit: CI runs the same checks.
 
 ## CI and releases
 
-Every push runs format check, analyze and tests. If they pass, CI builds a
-release APK and publishes a GitHub Release with the APK and a changelog
-(commits since the previous full release):
+Format check, analyze and tests run on every pull request and every push to
+`main`. If they pass, CI builds a release APK:
 
-- default branch → full release `v<MAJOR>.<MINOR>.<run number>`
-- other branches → pre-release `v<MAJOR>.<MINOR>.<run number>-<branch>`
-- pull requests → checks and APK as a workflow artifact only
+- pull requests → checks and APK as a workflow artifact only, no release
+- push to `main` → GitHub Release `v<MAJOR>.<MINOR>.<run number>` with the APK
+  and a changelog (commits since the previous release)
+
+Releases happen only from `main`. Pushes to other branches run no CI until a
+pull request is opened for them.
 
 `MAJOR.MINOR` come from `version:` in `pubspec.yaml`; bump them there by hand.
 The patch and Android `versionCode` come from the workflow run number, so each

@@ -1,22 +1,25 @@
-# Every push: format check, static analysis and tests. When they all pass, an
-# Android APK is built and published as a GitHub Release with a changelog, so
-# the new version can be downloaded straight to a phone.
+# Format check, static analysis and tests run on every pull request and on
+# every push to main. When they pass, an Android APK is built.
 #
-# - Push to the default branch -> full release   v<MAJOR>.<MINOR>.<run>
-# - Push to any other branch   -> pre-release    v<MAJOR>.<MINOR>.<run>-<branch>
-# - Pull requests              -> checks + APK as a workflow artifact only
+# - Pull requests -> checks + APK as a workflow artifact only, no release
+# - Push to main  -> checks, then a GitHub Release v<MAJOR>.<MINOR>.<run> with
+#                    the APK and a changelog, ready to download to a phone
+#
+# Releases happen only from main. Pushes to other branches run nothing until
+# a pull request is opened for them.
 name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     tags-ignore: ['**']
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A new push to a pull request replaces its older run; main runs all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: '3.50.2'
@@ -51,6 +54,9 @@ jobs:
   android:
     name: Build Android APK and release
     needs: checks
+    env:
+      # Only main publishes a GitHub Release.
+      RELEASE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -76,26 +82,23 @@ jobs:
         id: version
         env:
           REF_NAME: ${{ github.ref_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           major_minor="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+)\..*/\1/p' pubspec.yaml)"
           version="${major_minor}.${RUN_NUMBER}"
-          branch="${HEAD_REF:-$REF_NAME}"
-          if [[ "$branch" == "$DEFAULT_BRANCH" ]]; then
+          if [[ "$RELEASE" == "true" ]]; then
             tag="v${version}"
-            prerelease=false
+          elif [[ -n "$PR_NUMBER" ]]; then
+            tag="v${version}-pr${PR_NUMBER}"
           else
-            slug="$(echo "$branch" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-30)"
+            slug="$(echo "$REF_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-30)"
             tag="v${version}-${slug}"
-            prerelease=true
           fi
           {
             echo "version=$version"
             echo "build_number=$RUN_NUMBER"
             echo "tag=$tag"
-            echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
           echo "Building $tag (build $RUN_NUMBER)"
 
@@ -137,7 +140,7 @@ jobs:
           retention-days: 30
 
       - name: Write changelog
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE == 'true'
         env:
           TAG: ${{ steps.version.outputs.tag }}
           SIGNED: ${{ steps.signing.outputs.signed }}
@@ -149,16 +152,10 @@ jobs:
           cat dist/RELEASE_NOTES.md
 
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
-          flags=(--title "$TAG" --notes-file dist/RELEASE_NOTES.md --target "$GITHUB_SHA")
-          if [[ "$PRERELEASE" == "true" ]]; then
-            flags+=(--prerelease --latest=false)
-          else
-            flags+=(--latest)
-          fi
-          gh release create "$TAG" dist/*.apk "${flags[@]}"
+          gh release create "$TAG" dist/*.apk --title "$TAG" \
+            --notes-file dist/RELEASE_NOTES.md --target "$GITHUB_SHA" --latest

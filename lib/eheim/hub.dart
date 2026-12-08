@@ -77,14 +77,17 @@ class EheimHub extends ChangeNotifier {
     EheimConnector? connector,
     this.pollInterval = const Duration(seconds: 5),
     LocalNetworkAccess? localNetworkAccess,
+    DateTime Function()? clock,
   }) : host = host.trim(),
        _connector = connector ?? _webSocketConnector,
-       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess;
+       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess,
+       _clock = clock ?? DateTime.now;
 
   final String host;
   final EheimConnector _connector;
   final LocalNetworkAccess _localNetworkAccess;
   final Duration pollInterval;
+  final DateTime Function() _clock;
 
   EheimConnection? _connection;
   StreamSubscription<dynamic>? _subscription;
@@ -102,6 +105,10 @@ class EheimHub extends ChangeNotifier {
 
   final Map<String, EheimDevice> _devices = {};
   final Set<String> _requestedMacs = {};
+
+  final Map<String, DateTime> _pausedUntil = {};
+  final Map<String, Timer> _pauseTimers = {};
+  final Map<String, int> _lastTurnOffTime = {};
 
   /// The devices found in the network, in the order they were found.
   List<EheimDevice> get devices => List.unmodifiable(_devices.values);
@@ -184,6 +191,73 @@ class EheimHub extends ChangeNotifier {
     _notify();
   }
 
+  /// When a paused filter will be turned back on, if it is paused.
+  DateTime? pausedUntil(String mac) => _pausedUntil[mac];
+
+  /// Turns a filter off for [duration], then on again.
+  ///
+  /// The filter turns itself back on a few minutes after any switch-off
+  /// ([FilterStatus.turnOffTimeSeconds] counts down to it). For a longer
+  /// pause the hub switches it off again just before that, as long as the
+  /// app is running: if the app stops, the filter restarts by itself.
+  void pauseFilter(String mac, Duration duration) {
+    _pauseTimers.remove(mac)?.cancel();
+    _lastTurnOffTime.remove(mac);
+    _pausedUntil[mac] = _clock().add(duration);
+    _pauseTimers[mac] = Timer(duration, () => _endPause(mac));
+    command(FilterCommands.setPumpActive(mac, on: false));
+    _notify();
+  }
+
+  /// Ends a pause, if any, and turns the filter on.
+  void resumeFilter(String mac) {
+    _stopPause(mac);
+    command(FilterCommands.setPumpActive(mac, on: true));
+  }
+
+  void _endPause(String mac) {
+    if (_pausedUntil.containsKey(mac)) resumeFilter(mac);
+  }
+
+  void _stopPause(String mac) {
+    _pauseTimers.remove(mac)?.cancel();
+    _lastTurnOffTime.remove(mac);
+    if (_pausedUntil.remove(mac) != null) _notify();
+  }
+
+  /// Keeps a paused filter off until its pause ends.
+  void _keepPaused(EheimDevice device) {
+    final mac = device.macAddress;
+    final until = _pausedUntil[mac];
+    final status = device.filter;
+    if (until == null || status == null) return;
+    final left = until.difference(_clock());
+    if (left <= Duration.zero) {
+      _endPause(mac);
+      return;
+    }
+    final lastTurnOff = _lastTurnOffTime[mac];
+    _lastTurnOffTime[mac] = status.turnOffTimeSeconds;
+    if (status.isActive) {
+      if (lastTurnOff != null && lastTurnOff > _restartMarginSeconds) {
+        // On long before its own restart: someone turned it on by hand.
+        _stopPause(mac);
+      } else {
+        // The pause command is not through yet, or the filter restarted.
+        _send(FilterCommands.setPumpActive(mac, on: false));
+      }
+    } else if (status.turnOffTimeSeconds > 0 &&
+        status.turnOffTimeSeconds <= _restartMarginSeconds &&
+        left.inSeconds > status.turnOffTimeSeconds) {
+      // About to restart by itself: switch off again to restart its timer.
+      _send(FilterCommands.setPumpActive(mac, on: false));
+    }
+  }
+
+  /// Seconds before a filter's own restart in which the hub switches it
+  /// off again: a few status polls.
+  static const _restartMarginSeconds = 20;
+
   /// Sends a command to a device, then asks it for its new status.
   void command(Map<String, dynamic> message) {
     _send(message);
@@ -246,6 +320,7 @@ class EheimHub extends ChangeNotifier {
     }
     if (device.type != type) return false;
     device.data = message;
+    if (type == EheimDeviceType.filter) _keepPaused(device);
     return true;
   }
 
@@ -274,6 +349,13 @@ class EheimHub extends ChangeNotifier {
     _connection = null;
     _subscription = null;
     _requestedMacs.clear();
+    // Without the app watching, the filters restart by themselves.
+    for (final timer in _pauseTimers.values) {
+      timer.cancel();
+    }
+    _pauseTimers.clear();
+    _pausedUntil.clear();
+    _lastTurnOffTime.clear();
     for (final device in _devices.values) {
       device.data = null;
     }

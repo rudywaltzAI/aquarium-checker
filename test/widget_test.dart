@@ -87,6 +87,34 @@ void main() {
     );
   });
 
+  testWidgets('filter page pauses the filter', (tester) async {
+    final connection = await _showDevice(tester, 'Living room filter', [
+      usrdta(),
+      filterData(),
+    ]);
+
+    await tester.tap(find.text('30 min'));
+    await tester.pump();
+    expect(connection.sent.lastWhere((m) => m['title'] == 'SET_FILTER_PUMP'), {
+      'title': 'SET_FILTER_PUMP',
+      'to': filterMac,
+      'active': 0,
+      'from': 'USER',
+    });
+    expect(find.textContaining('Paused until'), findsOneWidget);
+    expect(find.text('Turns back on in 30 min.'), findsOneWidget);
+
+    await tester.tap(find.text('Turn on now'));
+    await tester.pump();
+    expect(
+      connection.sent.lastWhere(
+        (m) => m['title'] == 'SET_FILTER_PUMP',
+      )['active'],
+      1,
+    );
+    expect(find.text('Pause filter'), findsOneWidget);
+  });
+
   testWidgets('heater page shows the temperature and switches modes', (
     tester,
   ) async {
@@ -207,6 +235,10 @@ Future<FakeConnection> _showDevice(
   String title,
   List<Map<String, dynamic>> messages,
 ) async {
+  // A phone-sized screen, tall enough to show a whole device page.
+  tester.view.physicalSize = const Size(420, 1400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   final connection = FakeConnection();
   final networks = EheimNetworks(
     store: MemoryEheimStore(['192.168.1.50']),

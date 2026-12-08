@@ -28,6 +28,7 @@ Map<String, dynamic> filterData({
   int pumpMode = 16,
   int filterActive = 1,
   int freqSoll = 5100,
+  int turnOffTime = 0,
 }) => {
   'title': 'FILTER_DATA',
   'from': filterMac,
@@ -39,7 +40,7 @@ Map<String, dynamic> filterData({
   'sollStep': 4,
   'serviceHour': 1234,
   'runTime': 125,
-  'turnOffTime': 0,
+  'turnOffTime': turnOffTime,
   'pm_time_high': 10,
   'pm_time_low': 20,
   'pm_dfs_soll_high': 12,
@@ -116,6 +117,7 @@ EheimHub fakeHub(
   FakeConnection connection, {
   String host = '192.168.1.50',
   List<Uri>? uris,
+  DateTime Function()? clock,
 }) => EheimHub(
   host,
   connector: (uri) async {
@@ -124,6 +126,7 @@ EheimHub fakeHub(
   },
   localNetworkAccess: () async => true,
   pollInterval: const Duration(hours: 1),
+  clock: clock,
 );
 
 class MemoryEheimStore implements EheimStore {

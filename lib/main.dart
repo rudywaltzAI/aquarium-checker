@@ -103,7 +103,7 @@ class _HomePageState extends State<HomePage> {
                       title: Text(device.title),
                       subtitle: Text(
                         hub.state == HubState.connected
-                            ? '${device.modelName} · ${deviceSummary(device)}'
+                            ? '${device.modelName} · ${deviceSummary(hub, device)}'
                             : device.modelName,
                       ),
                       trailing: const Icon(Icons.chevron_right),

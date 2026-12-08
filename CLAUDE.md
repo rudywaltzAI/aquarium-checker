@@ -44,6 +44,9 @@ flutter build apk --release
 
 Run format, analyze and test before every commit: CI runs the same checks.
 
+Work on `main` and push directly to it; no feature branch or pull request is
+needed.
+
 ## CI and releases
 
 Format check, analyze and tests run on every pull request and every push to

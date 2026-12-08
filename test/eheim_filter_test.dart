@@ -4,8 +4,12 @@ import 'dart:convert';
 import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/filter_controller.dart';
 import 'package:aquarium_checker/eheim/filter_page.dart';
+import 'package:aquarium_checker/eheim/filter_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 const mac = '80:7D:3A:00:11:22';
 
@@ -165,6 +169,103 @@ void main() {
     });
   });
 
+  group('store', () {
+    test('saves the address once a filter is found there', () async {
+      final store = MemoryFilterStore();
+      final connection = FakeConnection();
+      final controller = FilterController(
+        connector: (_) async => connection,
+        store: store,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.connect(' 192.168.1.50 ');
+      connection.receive(usrdta(version: 5));
+      await pumpEventQueue();
+      expect(store.host, isNull, reason: 'a heater is not the filter');
+
+      connection.receive(usrdta());
+      await pumpEventQueue();
+      expect(store.host, '192.168.1.50');
+      expect(controller.savedHost, '192.168.1.50');
+    });
+
+    test('restore connects to the saved address; forget clears it', () async {
+      final store = MemoryFilterStore('10.0.0.7');
+      Uri? connectedTo;
+      final controller = FilterController(
+        connector: (uri) async {
+          connectedTo = uri;
+          return FakeConnection();
+        },
+        store: store,
+      );
+      addTearDown(controller.dispose);
+
+      expect(await controller.restore(), '10.0.0.7');
+      expect(connectedTo, Uri.parse('ws://10.0.0.7/ws'));
+      expect(controller.connectionState, FilterConnectionState.connected);
+
+      await controller.forget();
+      expect(controller.savedHost, isNull);
+      expect(store.host, isNull);
+    });
+
+    test('restore does nothing without a saved filter', () async {
+      var connects = 0;
+      final controller = FilterController(
+        connector: (_) async {
+          connects++;
+          return FakeConnection();
+        },
+        store: MemoryFilterStore(),
+      );
+      addTearDown(controller.dispose);
+
+      expect(await controller.restore(), isNull);
+      expect(connects, 0);
+    });
+
+    test('keeps the address in the app preferences', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.empty();
+      final store = SharedPreferencesFilterStore();
+      expect(await store.loadHost(), isNull);
+      await store.saveHost('eheimdigital.local');
+      expect(
+        await SharedPreferencesFilterStore(SharedPreferencesAsync()).loadHost(),
+        'eheimdigital.local',
+      );
+      await store.clear();
+      expect(await store.loadHost(), isNull);
+    });
+  });
+
+  testWidgets('filter page reconnects to the saved filter', (tester) async {
+    final connection = FakeConnection();
+    final controller = FilterController(
+      connector: (_) async => connection,
+      store: MemoryFilterStore('192.168.1.50'),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(home: FilterPage(controller: controller)),
+    );
+    await tester.pump();
+
+    expect(find.text('192.168.1.50'), findsOneWidget);
+    expect(find.text('Saved filter: 192.168.1.50'), findsOneWidget);
+    expect(find.text('Disconnect'), findsOneWidget);
+
+    await tester.tap(find.text('Forget'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Saved filter'), findsNothing);
+    expect(find.text('eheimdigital.local'), findsOneWidget);
+    expect(find.text('Connect'), findsOneWidget);
+  });
+
   testWidgets('filter page shows the 350 and switches modes', (tester) async {
     final connection = FakeConnection();
     final controller = FilterController(connector: (_) async => connection);
@@ -198,4 +299,19 @@ void main() {
     unawaited(controller.disconnect());
     await tester.pump();
   });
+}
+
+class MemoryFilterStore implements FilterStore {
+  MemoryFilterStore([this.host]);
+
+  String? host;
+
+  @override
+  Future<String?> loadHost() async => host;
+
+  @override
+  Future<void> saveHost(String host) async => this.host = host;
+
+  @override
+  Future<void> clear() async => host = null;
 }

@@ -22,7 +22,8 @@ aquarium devices from **Chihiros** and **EHEIM**.
 
 - `lib/` – app code (`main.dart` entry point, `devices.dart` brand model)
 - `lib/eheim/` – EHEIM digital Wi-Fi protocol (`filter.dart`), connection
-  (`filter_controller.dart`) and screen (`filter_page.dart`) for the
+  (`filter_controller.dart`), saved address (`filter_store.dart`, on
+  `shared_preferences`) and screen (`filter_page.dart`) for the
   professionel 5e 350 filter. The device speaks JSON over `ws://<host>/ws`
   (default host `eheimdigital.local`).
 - `test/` – unit and widget tests

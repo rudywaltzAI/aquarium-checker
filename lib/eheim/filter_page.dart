@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'filter.dart';
 import 'filter_controller.dart';
+import 'filter_store.dart';
 
 /// Connects to an EHEIM professionel 5e filter over Wi-Fi and controls it.
 class FilterPage extends StatefulWidget {
@@ -16,8 +17,17 @@ class FilterPage extends StatefulWidget {
 
 class _FilterPageState extends State<FilterPage> {
   late final FilterController _controller =
-      widget.controller ?? FilterController();
+      widget.controller ??
+      FilterController(store: SharedPreferencesFilterStore());
   final _hostField = TextEditingController(text: eheimDefaultHost);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.restore().then((host) {
+      if (host != null && mounted) _hostField.text = host;
+    });
+  }
 
   @override
   void dispose() {
@@ -96,6 +106,24 @@ class _FilterPageState extends State<FilterPage> {
                 child: const Text('Disconnect'),
               ),
             },
+            if (_controller.savedHost case final saved?) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.bookmark, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Saved filter: $saved')),
+                  TextButton(
+                    onPressed: () async {
+                      _hostField.text = eheimDefaultHost;
+                      await _controller.forget();
+                      await _controller.disconnect();
+                    },
+                    child: const Text('Forget'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

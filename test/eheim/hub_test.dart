@@ -106,6 +106,27 @@ void main() {
     expect(hub.devices.single.data, isNull);
   });
 
+  test('renames a device in the app only', () async {
+    final renamed = <(String, String?)>[];
+    hub.onRenamed = (mac, name) => renamed.add((mac, name));
+    connection.receive(usrdta());
+    await pumpEventQueue();
+    connection.sent.clear();
+
+    hub.rename(filterMac, '  Big tank filter ');
+    expect(hub.device(filterMac)!.title, 'Big tank filter');
+    expect(renamed.single, (filterMac, 'Big tank filter'));
+    expect(connection.sent, isEmpty, reason: 'nothing is sent to the device');
+
+    connection.receive(usrdta(name: 'New EHEIM name'));
+    await pumpEventQueue();
+    expect(hub.device(filterMac)!.title, 'Big tank filter');
+
+    hub.rename(filterMac, ' ');
+    expect(hub.device(filterMac)!.title, 'New EHEIM name');
+    expect(renamed.last, (filterMac, null));
+  });
+
   test('does not connect without local network access', () async {
     var connected = false;
     final hub = EheimHub(

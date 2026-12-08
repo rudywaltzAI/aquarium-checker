@@ -59,6 +59,47 @@ void main() {
     expect(store.hosts, ['192.168.1.50']);
   });
 
+  test('keeps device names and shows them in every network', () async {
+    final connections = <String, FakeConnection>{};
+    final store = MemoryEheimStore(
+      ['10.0.0.7', '10.0.0.8'],
+      {filterMac: 'Big tank filter'},
+    );
+    final networks = EheimNetworks(
+      store: store,
+      hubFactory: (host) =>
+          fakeHub(connections[host] = FakeConnection(), host: host),
+    );
+    addTearDown(networks.dispose);
+    await networks.restore();
+    for (final connection in connections.values) {
+      connection.receive([usrdta(), usrdta(mac: feederMac, version: 6)]);
+    }
+    await pumpEventQueue();
+
+    final (first, second) = (networks.hubs.first, networks.hubs.last);
+    expect(first.device(filterMac)!.title, 'Big tank filter');
+    expect(second.device(filterMac)!.title, 'Big tank filter');
+
+    second.rename(feederMac, 'Feeder');
+    await pumpEventQueue();
+    expect(first.device(feederMac)!.title, 'Feeder');
+    expect(store.names, {filterMac: 'Big tank filter', feederMac: 'Feeder'});
+
+    first.rename(filterMac, null);
+    await pumpEventQueue();
+    expect(second.device(filterMac)!.title, 'Living room filter');
+    expect(store.names, {feederMac: 'Feeder'});
+
+    // A network being added already shows the names.
+    final added = networks.createHub('10.0.0.9');
+    addTearDown(added.dispose);
+    await added.connect();
+    connections['10.0.0.9']!.receive(usrdta(mac: feederMac, version: 6));
+    await pumpEventQueue();
+    expect(added.device(feederMac)!.title, 'Feeder');
+  });
+
   test('restore does nothing without saved networks', () async {
     var created = 0;
     final networks = EheimNetworks(
@@ -88,6 +129,15 @@ void main() {
         'eheimdigital.local',
         '10.0.0.7',
       ]);
+    });
+
+    test('keeps the device names', () async {
+      final store = SharedPreferencesEheimStore();
+      expect(await store.loadNames(), isEmpty);
+      await store.saveNames({filterMac: 'Big tank filter'});
+      expect(await SharedPreferencesEheimStore().loadNames(), {
+        filterMac: 'Big tank filter',
+      });
     });
 
     test('picks up the filter saved by earlier versions', () async {

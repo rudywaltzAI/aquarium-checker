@@ -127,9 +127,19 @@ EheimHub fakeHub(
 );
 
 class MemoryEheimStore implements EheimStore {
-  MemoryEheimStore([List<String>? hosts]) : hosts = [...?hosts];
+  MemoryEheimStore([List<String>? hosts, Map<String, String>? names])
+    : hosts = [...?hosts],
+      names = {...?names};
 
   List<String> hosts;
+  Map<String, String> names;
+
+  @override
+  Future<Map<String, String>> loadNames() async => names;
+
+  @override
+  Future<void> saveNames(Map<String, String> names) async =>
+      this.names = {...names};
 
   @override
   Future<List<String>> loadHosts() async => hosts;

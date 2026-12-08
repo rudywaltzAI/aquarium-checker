@@ -5,6 +5,7 @@ import 'eheim/device_page.dart';
 import 'eheim/hub.dart';
 import 'eheim/networks.dart';
 import 'eheim/store.dart';
+import 'eheim/widgets.dart';
 
 void main() {
   runApp(const AquariumCheckerApp());
@@ -106,6 +107,7 @@ class _HomePageState extends State<HomePage> {
                             : device.modelName,
                       ),
                       trailing: const Icon(Icons.chevron_right),
+                      onLongPress: () => showRenameDialog(context, hub, device),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => devicePage(hub, device),

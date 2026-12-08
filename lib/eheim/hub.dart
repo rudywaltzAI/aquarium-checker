@@ -31,14 +31,19 @@ class EheimDevice {
 
   EheimDeviceInfo info;
 
+  /// The name the user gave the device in this app, if any.
+  String? customName;
+
   /// The latest status message, once received. Only for supported types.
   Map<String, dynamic>? data;
 
   String get macAddress => info.macAddress;
   EheimDeviceType? get type => info.type;
 
-  /// The name the user gave the device, or its model.
-  String get title => info.name.isNotEmpty ? info.name : modelName;
+  /// The name given in this app, else the name set in the EHEIM app, else
+  /// the model.
+  String get title =>
+      customName ?? (info.name.isNotEmpty ? info.name : modelName);
 
   String get modelName {
     if (filter?.model case final model?) return model.displayName;
@@ -88,6 +93,12 @@ class EheimHub extends ChangeNotifier {
 
   HubState state = HubState.disconnected;
   String? error;
+
+  /// Looks up the name the user gave a device in this app.
+  String? Function(String mac)? customNameFor;
+
+  /// Called after [rename], to keep the name.
+  void Function(String mac, String? name)? onRenamed;
 
   final Map<String, EheimDevice> _devices = {};
   final Set<String> _requestedMacs = {};
@@ -153,6 +164,26 @@ class EheimHub extends ChangeNotifier {
     }
   }
 
+  /// Names a device in this app. An empty or null [name] goes back to the
+  /// name set in the EHEIM app.
+  void rename(String mac, String? name) {
+    final device = _devices[mac];
+    if (device == null) return;
+    name = name?.trim();
+    if (name != null && name.isEmpty) name = null;
+    device.customName = name;
+    _notify();
+    onRenamed?.call(mac, name);
+  }
+
+  /// Sets the name of [mac] kept elsewhere, without calling [onRenamed].
+  void applyCustomName(String mac, String? name) {
+    final device = _devices[mac];
+    if (device == null || device.customName == name) return;
+    device.customName = name;
+    _notify();
+  }
+
   /// Sends a command to a device, then asks it for its new status.
   void command(Map<String, dynamic> message) {
     _send(message);
@@ -198,7 +229,8 @@ class EheimHub extends ChangeNotifier {
         if (known != null) {
           known.info = info;
         } else {
-          final device = EheimDevice(info);
+          final device = EheimDevice(info)
+            ..customName = customNameFor?.call(from);
           _devices[from] = device;
           _requestData(device);
         }

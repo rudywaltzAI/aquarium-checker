@@ -27,7 +27,17 @@ class DevicePageScaffold extends StatelessWidget {
       builder: (context, _) {
         final device = hub.device(macAddress);
         return Scaffold(
-          appBar: AppBar(title: Text(device?.title ?? 'EHEIM device')),
+          appBar: AppBar(
+            title: Text(device?.title ?? 'EHEIM device'),
+            actions: [
+              if (device != null)
+                IconButton(
+                  tooltip: 'Rename',
+                  icon: const Icon(Icons.edit),
+                  onPressed: () => showRenameDialog(context, hub, device),
+                ),
+            ],
+          ),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -41,6 +51,76 @@ class DevicePageScaffold extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Asks for a new name for [device] and keeps it in this app.
+Future<void> showRenameDialog(
+  BuildContext context,
+  EheimHub hub,
+  EheimDevice device,
+) async {
+  final name = await showDialog<String>(
+    context: context,
+    builder: (_) => _RenameDialog(device),
+  );
+  if (name != null) hub.rename(device.macAddress, name);
+}
+
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog(this.device);
+
+  final EheimDevice device;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _field = TextEditingController(text: widget.device.title);
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final device = widget.device;
+    final original = device.info.name.isNotEmpty
+        ? device.info.name
+        : device.modelName;
+    return AlertDialog(
+      title: const Text('Rename device'),
+      content: TextField(
+        controller: _field,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: 'Name',
+          helperText: 'Shown only in this app. EHEIM app name: $original',
+          helperMaxLines: 2,
+        ),
+        onSubmitted: (name) => Navigator.of(context).pop(name),
+      ),
+      actions: [
+        if (device.customName != null)
+          TextButton(
+            // An empty name goes back to the EHEIM app's name.
+            onPressed: () => Navigator.of(context).pop(''),
+            child: const Text('Reset'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_field.text),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

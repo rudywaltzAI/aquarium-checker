@@ -19,6 +19,7 @@ class EheimNetworks extends ChangeNotifier {
   final EheimStore? store;
   final HubFactory _hubFactory;
   final List<EheimHub> _hubs = [];
+  final Map<String, String> _names = {};
 
   List<EheimHub> get hubs => List.unmodifiable(_hubs);
 
@@ -34,7 +35,7 @@ class EheimNetworks extends ChangeNotifier {
   }
 
   /// A hub that is not saved yet, for finding devices at [host].
-  EheimHub createHub(String host) => _hubFactory(host);
+  EheimHub createHub(String host) => _withNames(_hubFactory(host));
 
   EheimHub? hubFor(String host) {
     host = host.trim();
@@ -49,6 +50,7 @@ class EheimNetworks extends ChangeNotifier {
     List<String> hosts;
     try {
       hosts = await store?.loadHosts() ?? const [];
+      _names.addAll(await store?.loadNames() ?? const {});
     } on Object {
       hosts = const [];
     }
@@ -87,7 +89,26 @@ class EheimNetworks extends ChangeNotifier {
     await _save();
   }
 
+  EheimHub _withNames(EheimHub hub) => hub
+    ..customNameFor = ((mac) => _names[mac])
+    ..onRenamed = _renamed;
+
+  /// Keeps a name given on [EheimHub.rename] and shows it in every network
+  /// the device is reached through.
+  void _renamed(String mac, String? name) {
+    if (name == null) {
+      _names.remove(mac);
+    } else {
+      _names[mac] = name;
+    }
+    for (final hub in _hubs) {
+      hub.applyCustomName(mac, name);
+    }
+    store?.saveNames(Map.of(_names)).catchError((Object _) {});
+  }
+
   EheimHub _attach(EheimHub hub) {
+    _withNames(hub);
     _hubs.add(hub);
     hub.addListener(notifyListeners);
     return hub;

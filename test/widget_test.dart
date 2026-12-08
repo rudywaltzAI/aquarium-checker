@@ -119,6 +119,32 @@ void main() {
     expect(connection.sentTitles, contains('SET_MANUAL_FEED'));
   });
 
+  testWidgets('renames a device', (tester) async {
+    final connection = await _showDevice(tester, 'Feeder', [
+      usrdta(mac: feederMac, version: 6, name: 'Feeder'),
+      feederData(),
+    ]);
+
+    await tester.tap(find.byTooltip('Rename'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('EHEIM app name: Feeder'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Shrimp tank feeder');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Shrimp tank feeder'), findsNWidgets(2));
+    expect(connection.sentTitles, isNot(contains('SET_USRDTA')));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Shrimp tank feeder'), findsOneWidget);
+
+    await tester.longPress(find.text('Shrimp tank feeder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Feeder'), findsOneWidget);
+  });
+
   testWidgets('add page finds a network and saves it', (tester) async {
     final connection = FakeConnection();
     final uris = <Uri>[];

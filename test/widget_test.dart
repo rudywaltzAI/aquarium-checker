@@ -1,3 +1,7 @@
+import 'package:aquarium_checker/chihiros/add_device_page.dart';
+import 'package:aquarium_checker/chihiros/ble.dart';
+import 'package:aquarium_checker/chihiros/devices.dart';
+import 'package:aquarium_checker/chihiros/protocol.dart';
 import 'package:aquarium_checker/eheim/add_device_page.dart';
 import 'package:aquarium_checker/eheim/finder.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
@@ -7,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'chihiros/fakes.dart';
 import 'eheim/fakes.dart';
 
 void main() {
@@ -20,9 +25,11 @@ void main() {
 
     expect(find.text('Aquarium Checker'), findsOneWidget);
     expect(find.textContaining('No devices yet'), findsOneWidget);
-    expect(find.text('Chihiros'), findsNothing);
 
     await tester.tap(find.text('Add devices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chihiros'), findsOneWidget);
+    await tester.tap(find.text('EHEIM'));
     await tester.pumpAndSettle();
     expect(find.text('Add EHEIM devices'), findsOneWidget);
     expect(find.text('eheimdigital.local'), findsOneWidget);
@@ -225,6 +232,88 @@ void main() {
     expect(store.hosts, ['192.168.18.143']);
     expect(networks.devices, hasLength(2));
     expect(find.text('open'), findsOneWidget);
+  });
+
+  testWidgets('adds a Chihiros light and controls it', (tester) async {
+    final bluetooth = FakeBluetooth();
+    final store = MemoryChihirosStore();
+    final chihiros = ChihirosDevices(
+      store: store,
+      connector: bluetooth.connect,
+    );
+    addTearDown(chihiros.dispose);
+    final scanner = FakeScanner(const [
+      ChihirosAdvert(id: lightId, name: 'DYNWRGB1A2B3C', rssi: -60),
+      ChihirosAdvert(id: 'AA:BB', name: 'Pixel Buds', rssi: -40),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    AddChihirosPage(devices: chihiros, scanner: scanner),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('WRGB II'), findsOneWidget);
+    expect(find.text('Pixel Buds'), findsNothing);
+    await tester.tap(find.text('Show all Bluetooth devices'));
+    await tester.pump();
+    expect(find.text('Pixel Buds'), findsOneWidget);
+
+    await tester.tap(find.text('WRGB II'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Scape light');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(store.records.single.customName, 'Scape light');
+    expect(store.records.single.kind, ChihirosKind.light);
+    expect(find.text('open'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AquariumCheckerApp(
+        networks: EheimNetworks(store: MemoryEheimStore()),
+        chihiros: chihiros,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Chihiros · Bluetooth'), findsOneWidget);
+    await tester.tap(find.text('Scape light'));
+    await tester.pumpAndSettle();
+    expect(bluetooth.connected, [lightId]);
+    expect(find.text('Red: –'), findsOneWidget);
+    expect(find.text('White: –'), findsOneWidget);
+
+    await tester.tap(find.text('Off'));
+    await tester.pump();
+    expect(find.text('Blue: 0 %'), findsOneWidget);
+    expect(
+      [for (final bytes in bluetooth.link.written.skip(1)) bytes.sublist(5, 8)],
+      [
+        [7, 0, 0],
+        [7, 1, 0],
+        [7, 2, 0],
+        [7, 3, 0],
+      ],
+    );
+
+    await tester.tap(find.text('Follow schedule'));
+    await tester.pump();
+    expect(bluetooth.link.written.last.sublist(5, 7), [5, 18]);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(bluetooth.link.closed, isTrue);
   });
 }
 

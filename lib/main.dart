@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'chihiros/add_device_page.dart';
+import 'chihiros/device.dart';
+import 'chihiros/device_page.dart';
+import 'chihiros/devices.dart';
 import 'eheim/add_device_page.dart';
 import 'eheim/device_page.dart';
 import 'eheim/hub.dart';
@@ -12,10 +16,11 @@ void main() {
 }
 
 class AquariumCheckerApp extends StatelessWidget {
-  const AquariumCheckerApp({super.key, this.networks});
+  const AquariumCheckerApp({super.key, this.networks, this.chihiros});
 
-  /// Injected in tests; the home page makes and owns one otherwise.
+  /// Injected in tests; the home page makes and owns them otherwise.
   final EheimNetworks? networks;
+  final ChihirosDevices? chihiros;
 
   @override
   Widget build(BuildContext context) {
@@ -26,16 +31,17 @@ class AquariumCheckerApp extends StatelessWidget {
         colorSchemeSeed: Colors.teal,
         brightness: Brightness.dark,
       ),
-      home: HomePage(networks: networks),
+      home: HomePage(networks: networks, chihiros: chihiros),
     );
   }
 }
 
 /// Lists the user's devices.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.networks});
+  const HomePage({super.key, this.networks, this.chihiros});
 
   final EheimNetworks? networks;
+  final ChihirosDevices? chihiros;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -44,23 +50,64 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final EheimNetworks _networks =
       widget.networks ?? EheimNetworks(store: SharedPreferencesEheimStore());
+  late final ChihirosDevices _chihiros =
+      widget.chihiros ??
+      ChihirosDevices(store: SharedPreferencesChihirosStore());
+  late final Listenable _everything = Listenable.merge([_networks, _chihiros]);
 
   @override
   void initState() {
     super.initState();
     _networks.restore();
+    _chihiros.restore();
   }
 
   @override
   void dispose() {
     if (widget.networks == null) _networks.dispose();
+    if (widget.chihiros == null) _chihiros.dispose();
     super.dispose();
   }
 
-  void _addDevices() {
+  Future<void> _addDevices() async {
+    final brand = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.wifi),
+              title: const Text('EHEIM'),
+              subtitle: const Text('Filters, heaters, feeders · Wi-Fi'),
+              onTap: () => Navigator.of(context).pop('eheim'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.bluetooth),
+              title: const Text('Chihiros'),
+              subtitle: const Text(
+                'Lights, dosing pumps, CO2 controllers · Bluetooth',
+              ),
+              onTap: () => Navigator.of(context).pop('chihiros'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (brand == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => brand == 'eheim'
+            ? AddDevicePage(networks: _networks)
+            : AddChihirosPage(devices: _chihiros),
+      ),
+    );
+  }
+
+  void _openChihiros(ChihirosDevice device) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => AddDevicePage(networks: _networks),
+        builder: (_) => ChihirosDevicePage(devices: _chihiros, device: device),
       ),
     );
   }
@@ -75,16 +122,18 @@ class _HomePageState extends State<HomePage> {
         label: const Text('Add devices'),
       ),
       body: ListenableBuilder(
-        listenable: _networks,
+        listenable: _everything,
         builder: (context, _) {
           final hubs = _networks.hubs;
-          if (hubs.isEmpty) {
+          final chihiros = _chihiros.devices;
+          if (hubs.isEmpty && chihiros.isEmpty) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(32),
                 child: Text(
                   'No devices yet. Tap Add devices to find your EHEIM '
-                  'devices on this Wi-Fi network.',
+                  'devices on this Wi-Fi network or your Chihiros devices '
+                  'over Bluetooth.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -115,9 +164,45 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
               ],
+              if (chihiros.isNotEmpty) ...[
+                const _SectionHeader('Chihiros · Bluetooth'),
+                for (final device in chihiros)
+                  ListTile(
+                    leading: Icon(chihirosIcon(device.kind)),
+                    title: Text(device.title),
+                    subtitle: Text(
+                      device.customName == null
+                          ? device.kind.label
+                          : '${device.modelName} · ${device.kind.label}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onLongPress: () =>
+                        showChihirosRenameDialog(context, _chihiros, device),
+                    onTap: () => _openChihiros(device),
+                  ),
+              ],
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      title: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.primary,
+        ),
       ),
     );
   }

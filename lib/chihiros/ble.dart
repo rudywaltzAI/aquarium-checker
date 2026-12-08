@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'device.dart';
@@ -47,6 +48,28 @@ const _bluetoothDenied =
     'Settings › Apps › Aquarium Checker › Permissions › Nearby devices, '
     'then try again.';
 
+/// A message for an error from the Bluetooth plugin. On Android a refused
+/// permission arrives as a [PlatformException] such as `Permission
+/// android.permission.BLUETOOTH_SCAN required to scan devices`.
+ChihirosBluetoothException bluetoothError(Object e, String action) {
+  if (e is ChihirosBluetoothException) return e;
+  final detail = switch (e) {
+    PlatformException(:final message) => message ?? e.code,
+    FlutterBluePlusException(:final description) => description ?? '${e.code}',
+    _ => '$e',
+  };
+  final lower = detail.toLowerCase();
+  if (lower.contains('permission')) {
+    return const ChihirosBluetoothException(_bluetoothDenied);
+  }
+  if (lower.contains('turned on') || lower.contains('adapter is off')) {
+    return const ChihirosBluetoothException(
+      'Bluetooth is off. Turn it on and try again.',
+    );
+  }
+  return ChihirosBluetoothException('$action: $detail');
+}
+
 /// [ChihirosScanner] on the phone's Bluetooth.
 class BleChihirosScanner implements ChihirosScanner {
   @override
@@ -70,12 +93,8 @@ class BleChihirosScanner implements ChihirosScanner {
     try {
       await FlutterBluePlus.startScan(timeout: duration);
       await FlutterBluePlus.isScanning.where((scanning) => !scanning).first;
-    } on FlutterBluePlusException catch (e) {
-      throw ChihirosBluetoothException(
-        (e.description ?? '').toLowerCase().contains('permission')
-            ? _bluetoothDenied
-            : 'Bluetooth scan failed: ${e.description ?? e.code}',
-      );
+    } on Object catch (e) {
+      throw bluetoothError(e, 'Bluetooth scan failed');
     } finally {
       await subscription.cancel();
     }
@@ -152,16 +171,9 @@ Future<ChihirosLink> connectChihiros(String id) async {
       await tx.setNotifyValue(true).catchError((Object _) => false);
     }
     return _BleLink(device, rx);
-  } on FlutterBluePlusException catch (e) {
+  } on Object catch (e) {
     await device.disconnect().catchError((Object _) {});
-    throw ChihirosBluetoothException(
-      (e.description ?? '').toLowerCase().contains('permission')
-          ? _bluetoothDenied
-          : 'Could not connect: ${e.description ?? e.code}',
-    );
-  } on Object {
-    await device.disconnect().catchError((Object _) {});
-    rethrow;
+    throw bluetoothError(e, 'Could not connect');
   }
 }
 

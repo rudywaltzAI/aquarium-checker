@@ -29,14 +29,16 @@ class _FilterPageState extends State<FilterPage> {
   bool _searching = false;
   double? _searchProgress;
   List<String>? _found;
+  String? _searchError;
 
   Future<void> _search() async {
     setState(() {
       _searching = true;
       _searchProgress = null;
       _found = null;
+      _searchError = null;
     });
-    List<String> found;
+    List<String>? found;
     try {
       found = await _finder.find(
         onProgress: (done, total) {
@@ -45,6 +47,8 @@ class _FilterPageState extends State<FilterPage> {
           }
         },
       );
+    } on LocalNetworkDeniedException catch (e) {
+      _searchError = e.toString();
     } on Object {
       found = const [];
     }
@@ -53,7 +57,7 @@ class _FilterPageState extends State<FilterPage> {
       _searching = false;
       _found = found;
     });
-    if (found.length == 1) _connectTo(found.single);
+    if (found != null && found.length == 1) _connectTo(found.single);
   }
 
   void _connectTo(String host) {
@@ -169,7 +173,13 @@ class _FilterPageState extends State<FilterPage> {
               const Text('Looking for EHEIM devices on this Wi-Fi network…'),
             ],
             if (!_searching && state == FilterConnectionState.disconnected)
-              if (_found case final found?) ...[
+              if (_searchError case final searchError?) ...[
+                const SizedBox(height: 8),
+                Text(
+                  searchError,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ] else if (_found case final found?) ...[
                 const SizedBox(height: 8),
                 if (found.isEmpty)
                   const Text(

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'filter.dart';
 import 'filter_store.dart';
+import 'local_network.dart';
 
 /// An open connection to an EHEIM digital device.
 abstract interface class EheimConnection {
@@ -32,7 +33,11 @@ class FilterController extends ChangeNotifier {
     EheimConnector? connector,
     this.store,
     this.pollInterval = const Duration(seconds: 5),
-  }) : _connector = connector ?? _webSocketConnector;
+    LocalNetworkAccess? localNetworkAccess,
+  }) : _connector = connector ?? _webSocketConnector,
+       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess;
+
+  final LocalNetworkAccess _localNetworkAccess;
 
   final EheimConnector _connector;
   final FilterStore? store;
@@ -88,6 +93,10 @@ class FilterController extends ChangeNotifier {
     connectionState = FilterConnectionState.connecting;
     error = null;
     notifyListeners();
+    if (!await _localNetworkAccess()) {
+      _fail(localNetworkDeniedMessage);
+      return;
+    }
     try {
       final connection = await _connector(
         Uri(scheme: 'ws', host: host, path: '/ws'),

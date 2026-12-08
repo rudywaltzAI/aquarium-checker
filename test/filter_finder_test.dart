@@ -55,4 +55,18 @@ void main() {
     expect(found, ['192.168.1.9', '192.168.1.143']);
     expect(progress.last, 253);
   });
+
+  test('stops when the local network is not allowed', () async {
+    var probed = false;
+    final finder = FilterFinder(
+      localAddresses: () async => ['192.168.0.10'],
+      localNetworkAccess: () async => false,
+      probe: (_) async => probed = true,
+    );
+    await expectLater(
+      finder.find(),
+      throwsA(isA<LocalNetworkDeniedException>()),
+    );
+    expect(probed, isFalse);
+  });
 }

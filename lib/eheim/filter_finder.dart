@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'local_network.dart';
+
 /// Checks whether an EHEIM digital device answers at [host].
 typedef EheimProbe = Future<bool> Function(String host);
 
@@ -20,8 +22,12 @@ class FilterFinder {
     EheimProbe? probe,
     LocalAddresses? localAddresses,
     this.parallel = 32,
+    LocalNetworkAccess? localNetworkAccess,
   }) : _probe = probe ?? probeEheim,
-       _localAddresses = localAddresses ?? _phoneAddresses;
+       _localAddresses = localAddresses ?? _phoneAddresses,
+       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess;
+
+  final LocalNetworkAccess _localNetworkAccess;
 
   final EheimProbe _probe;
   final LocalAddresses _localAddresses;
@@ -43,10 +49,12 @@ class FilterFinder {
   }
 
   /// Returns the addresses of the EHEIM devices found. [onProgress] gets the
-  /// number of addresses checked and the total.
+  /// number of addresses checked and the total. Throws
+  /// [LocalNetworkDeniedException] if the app may not use the local network.
   Future<List<String>> find({
     void Function(int done, int total)? onProgress,
   }) async {
+    if (!await _localNetworkAccess()) throw const LocalNetworkDeniedException();
     final hosts = await candidates();
     final found = <String>[];
     var next = 0;
@@ -70,6 +78,14 @@ class FilterFinder {
     found.sort((a, b) => _lastOctet(a).compareTo(_lastOctet(b)));
     return found;
   }
+}
+
+/// The user has not allowed the app to use the local network.
+class LocalNetworkDeniedException implements Exception {
+  const LocalNetworkDeniedException();
+
+  @override
+  String toString() => localNetworkDeniedMessage;
 }
 
 int _lastOctet(String ip) => int.tryParse(ip.split('.').last) ?? 0;

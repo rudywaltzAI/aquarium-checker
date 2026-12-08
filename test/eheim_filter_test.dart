@@ -152,6 +152,22 @@ void main() {
       expect(controller.device, isNull);
     });
 
+    test('does not connect without local network access', () async {
+      var connected = false;
+      final controller = FilterController(
+        connector: (_) async {
+          connected = true;
+          return FakeConnection();
+        },
+        localNetworkAccess: () async => false,
+      );
+      addTearDown(controller.dispose);
+      await controller.connect('192.168.0.87');
+      expect(connected, isFalse);
+      expect(controller.connectionState, FilterConnectionState.disconnected);
+      expect(controller.error, contains('Nearby devices'));
+    });
+
     test('sends control commands', () async {
       connection.receive(usrdta());
       connection.receive(filterData());

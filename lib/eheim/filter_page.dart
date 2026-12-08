@@ -192,9 +192,9 @@ class _PauseCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'The filter turns itself back on 10 minutes after being '
-              'switched off. For a longer pause, keep Aquarium Checker '
-              'open: if it closes, the filter restarts early by itself.',
+              'While paused, Aquarium Checker keeps running in the '
+              'background and shows a notification. If Android stops it '
+              'anyway, the filter turns itself back on within 10 minutes.',
               style: theme.textTheme.bodySmall,
             ),
           ],

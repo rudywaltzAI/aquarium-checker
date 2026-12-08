@@ -100,6 +100,47 @@ void main() {
     expect(added.device(feederMac)!.title, 'Feeder');
   });
 
+  test('runs in the background while a filter is paused', () async {
+    final background = FakeBackground();
+    final now = DateTime(2026, 12, 8, 14);
+    final connections = <String, FakeConnection>{};
+    final networks = EheimNetworks(
+      store: MemoryEheimStore(['10.0.0.7', '10.0.0.8']),
+      hubFactory: (host) => fakeHub(
+        connections[host] = FakeConnection(),
+        host: host,
+        clock: () => now,
+      ),
+      background: background,
+    );
+    addTearDown(networks.dispose);
+    await networks.restore();
+    const otherFilter = '80:7D:3A:00:99:99';
+    connections['10.0.0.7']!.receive(usrdta());
+    connections['10.0.0.8']!.receive(
+      usrdta(mac: otherFilter, name: 'Shrimp filter'),
+    );
+    await pumpEventQueue();
+    expect(background.calls, isEmpty);
+
+    final (first, second) = (networks.hubs.first, networks.hubs.last);
+    first.pauseFilter(filterMac, const Duration(minutes: 30));
+    expect(background.calls, [
+      'ask',
+      'show Living room filter paused until 14:30',
+    ]);
+
+    second.pauseFilter(otherFilter, const Duration(hours: 2));
+    expect(background.calls.last, 'show 2 filters paused, until 16:00');
+
+    first.resumeFilter(filterMac);
+    expect(background.calls.last, 'show Shrimp filter paused until 16:00');
+
+    await networks.remove(second);
+    expect(background.calls.last, 'stop');
+    expect(background.calls.where((c) => c == 'ask'), hasLength(1));
+  });
+
   test('restore does nothing without saved networks', () async {
     var created = 0;
     final networks = EheimNetworks(

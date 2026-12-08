@@ -46,6 +46,10 @@ aquarium devices from **Chihiros** and **EHEIM**.
   name and can be changed by the user. Only lights have controls so far; to
   support another kind, add its commands to `ChihirosCommands` and a
   controls widget in `device_page.dart`.
+- `lib/background.dart` + `android/.../PauseService.kt` – while a filter is
+  paused, a foreground service (ongoing notification, wake and Wi-Fi locks)
+  keeps the app running; `MainActivity` keeps one cached Flutter engine, so
+  Dart keeps running when the screen is closed or swiped away.
 - `test/` – unit and widget tests
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history

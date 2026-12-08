@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:aquarium_checker/background.dart';
 import 'package:aquarium_checker/eheim/hub.dart';
 import 'package:aquarium_checker/eheim/store.dart';
 
@@ -149,4 +150,17 @@ class MemoryEheimStore implements EheimStore {
 
   @override
   Future<void> saveHosts(List<String> hosts) async => this.hosts = [...hosts];
+}
+
+class FakeBackground implements BackgroundRunner {
+  final calls = <String>[];
+
+  @override
+  Future<void> show(String text) async => calls.add('show $text');
+
+  @override
+  Future<void> stop() async => calls.add('stop');
+
+  @override
+  Future<void> requestNotifications() async => calls.add('ask');
 }

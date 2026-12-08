@@ -191,6 +191,9 @@ class EheimHub extends ChangeNotifier {
     _notify();
   }
 
+  /// The paused filters and when they will be turned back on.
+  Map<String, DateTime> get pauses => Map.unmodifiable(_pausedUntil);
+
   /// When a paused filter will be turned back on, if it is paused.
   DateTime? pausedUntil(String mac) => _pausedUntil[mac];
 

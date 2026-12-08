@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../background.dart';
 import 'hub.dart';
 import 'store.dart';
 
@@ -13,11 +14,20 @@ typedef HubFactory = EheimHub Function(String host);
 /// the same mesh. Separate meshes (another room, another router) are added
 /// as more networks.
 class EheimNetworks extends ChangeNotifier {
-  EheimNetworks({this.store, HubFactory? hubFactory})
-    : _hubFactory = hubFactory ?? EheimHub.new;
+  EheimNetworks({
+    this.store,
+    HubFactory? hubFactory,
+    this.background = const AndroidBackgroundRunner(),
+  }) : _hubFactory = hubFactory ?? EheimHub.new;
 
   final EheimStore? store;
   final HubFactory _hubFactory;
+
+  /// Keeps the app running while a filter is paused.
+  final BackgroundRunner background;
+
+  /// The notification text while running in the background, if it is.
+  String? _backgroundText;
   final List<EheimHub> _hubs = [];
   final Map<String, String> _names = {};
 
@@ -83,10 +93,51 @@ class EheimNetworks extends ChangeNotifier {
   /// Forgets a saved network and closes its connection.
   Future<void> remove(EheimHub hub) async {
     if (!_hubs.remove(hub)) return;
-    hub.removeListener(notifyListeners);
+    hub.removeListener(_onHubChanged);
     hub.dispose();
     notifyListeners();
+    _updateBackground();
     await _save();
+  }
+
+  void _onHubChanged() {
+    notifyListeners();
+    _updateBackground();
+  }
+
+  /// Keeps the app running in the background while a filter is paused, so
+  /// the pause outlasts the filter's own restart.
+  void _updateBackground() {
+    final paused = [
+      for (final hub in _hubs)
+        for (final MapEntry(key: mac, value: until) in hub.pauses.entries)
+          (hub.device(mac)?.title ?? 'Filter', until),
+    ];
+    final String? text;
+    if (paused.isEmpty) {
+      text = null;
+    } else if (paused.length == 1) {
+      text = '${paused.single.$1} paused until ${_time(paused.single.$2)}';
+    } else {
+      final last = paused
+          .map((p) => p.$2)
+          .reduce((a, b) => a.isAfter(b) ? a : b);
+      text = '${paused.length} filters paused, until ${_time(last)}';
+    }
+    if (text == _backgroundText) return;
+    final starting = _backgroundText == null;
+    _backgroundText = text;
+    if (text == null) {
+      unawaited(background.stop());
+    } else {
+      if (starting) unawaited(background.requestNotifications());
+      unawaited(background.show(text));
+    }
+  }
+
+  static String _time(DateTime time) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(time.hour)}:${two(time.minute)}';
   }
 
   EheimHub _withNames(EheimHub hub) => hub
@@ -110,7 +161,7 @@ class EheimNetworks extends ChangeNotifier {
   EheimHub _attach(EheimHub hub) {
     _withNames(hub);
     _hubs.add(hub);
-    hub.addListener(notifyListeners);
+    hub.addListener(_onHubChanged);
     return hub;
   }
 
@@ -124,8 +175,9 @@ class EheimNetworks extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_backgroundText != null) unawaited(background.stop());
     for (final hub in _hubs) {
-      hub.removeListener(notifyListeners);
+      hub.removeListener(_onHubChanged);
       hub.dispose();
     }
     _hubs.clear();

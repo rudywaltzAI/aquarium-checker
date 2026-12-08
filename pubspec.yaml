@@ -1,0 +1,24 @@
+name: aquarium_checker
+description: Connect to and manage Chihiros and EHEIM aquarium devices.
+publish_to: 'none'
+
+# MAJOR.MINOR come from here; CI sets the patch number and build number from
+# the workflow run number, so every build is a new, upgradable version.
+# Bump MAJOR or MINOR here by hand for bigger releases.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,47 @@
+# iOS build check, run by hand from the Actions tab ("Run workflow").
+# macOS runners use many more Actions minutes, so this does not run on every push.
+#
+# The build is unsigned: it proves the app compiles for iOS. Installing on an
+# iPhone needs an Apple Developer account and signing (for example TestFlight),
+# which can be added here later.
+name: iOS build
+
+on:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  ios:
+    name: Build iOS (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate iOS project if missing
+        run: |
+          if [[ ! -d ios ]]; then
+            flutter create --platforms=ios --org com.aquariumchecker .
+          fi
+
+      - name: Build
+        run: flutter build ios --release --no-codesign
+
+      - name: Package
+        run: |
+          cd build/ios/iphoneos
+          zip -qr "$GITHUB_WORKSPACE/aquarium-checker-ios-unsigned.zip" Runner.app
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aquarium-checker-ios-unsigned
+          path: aquarium-checker-ios-unsigned.zip
+          retention-days: 14

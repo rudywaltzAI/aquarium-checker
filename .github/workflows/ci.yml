@@ -1,0 +1,164 @@
+# Every push: format check, static analysis and tests. When they all pass, an
+# Android APK is built and published as a GitHub Release with a changelog, so
+# the new version can be downloaded straight to a phone.
+#
+# - Push to the default branch -> full release   v<MAJOR>.<MINOR>.<run>
+# - Push to any other branch   -> pre-release    v<MAJOR>.<MINOR>.<run>-<branch>
+# - Pull requests              -> checks + APK as a workflow artifact only
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+  JAVA_VERSION: '17'
+
+jobs:
+  checks:
+    name: Format, analyze, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+  android:
+    name: Build Android APK and release
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history and tags for the changelog
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Work out version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          major_minor="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+)\..*/\1/p' pubspec.yaml)"
+          version="${major_minor}.${RUN_NUMBER}"
+          branch="${HEAD_REF:-$REF_NAME}"
+          if [[ "$branch" == "$DEFAULT_BRANCH" ]]; then
+            tag="v${version}"
+            prerelease=false
+          else
+            slug="$(echo "$branch" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-30)"
+            tag="v${version}-${slug}"
+            prerelease=true
+          fi
+          {
+            echo "version=$version"
+            echo "build_number=$RUN_NUMBER"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $tag (build $RUN_NUMBER)"
+
+      - name: Set up release signing
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" ]]; then
+            echo "::warning::No signing secrets set; the APK is signed with a throwaway debug key. Uninstall the previous build before installing this one."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > android/key.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.version.outputs.version }}" \
+            --build-number="${{ steps.version.outputs.build_number }}"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/aquarium-checker-${{ steps.version.outputs.tag }}.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aquarium-checker-${{ steps.version.outputs.tag }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Write changelog
+        if: github.event_name != 'pull_request'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          scripts/changelog.sh "$TAG" > dist/RELEASE_NOTES.md
+          if [[ "$SIGNED" != "true" ]]; then
+            printf '\n> **Note:** this build is signed with a temporary key. Uninstall the previous version before installing it.\n' >> dist/RELEASE_NOTES.md
+          fi
+          cat dist/RELEASE_NOTES.md
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          flags=(--title "$TAG" --notes-file dist/RELEASE_NOTES.md --target "$GITHUB_SHA")
+          if [[ "$PRERELEASE" == "true" ]]; then
+            flags+=(--prerelease --latest=false)
+          else
+            flags+=(--latest)
+          fi
+          gh release create "$TAG" dist/*.apk "${flags[@]}"

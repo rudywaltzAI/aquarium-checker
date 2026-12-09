@@ -18,6 +18,12 @@ Every push that passes the checks publishes a new version under
 **Releases**. On your Android phone, open the latest release, download the
 `.apk` and open it to install.
 
+## On a computer
+
+`server/` runs Aquarium Checker as a web page on your own computer (Mac,
+Linux or Windows) for the EHEIM devices: run `server/run.sh` and see
+[server/README.md](server/README.md).
+
 ## Development
 
 ```sh

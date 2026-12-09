@@ -8,6 +8,10 @@ aquarium devices from **Chihiros** and **EHEIM**.
 - Chihiros devices are reached over Bluetooth LE.
 - EHEIM digital devices are reached over the local Wi-Fi network.
 
+`server/` is a second front end: a local web server (pure Dart, runs on a
+Mac with `server/run.sh`) for the EHEIM devices. The app and the server
+share the protocol code in `packages/aquarium_core`.
+
 ## Stack
 
 - Flutter (pinned in `.github/workflows/*.yml` as `FLUTTER_VERSION`), Dart.
@@ -22,25 +26,33 @@ aquarium devices from **Chihiros** and **EHEIM**.
 
 - `lib/` – app code (`main.dart`: entry point and home page listing the
   user's devices)
-- `lib/eheim/` – EHEIM digital over Wi-Fi. Devices speak JSON over
-  `ws://<host>/ws` (default host `eheimdigital.local`) and form one mesh:
-  connecting to any device reaches all of them.
-  - `protocol.dart` – device types (USRDTA `version`), shared messages
-  - `filter.dart`, `heater.dart`, `feeder.dart` – status and commands of the
-    professionel 5e filter, thermocontrol+e heater and autofeeder+
-  - `hub.dart` – one connection to a mesh; finds its devices, polls them and
-    reconnects saved meshes by itself
+- `packages/aquarium_core/` – pure Dart (no Flutter) shared by the app and
+  the server; the app depends on it by path:
+  - `eheim/protocol.dart` – device types (USRDTA `version`), shared messages
+  - `eheim/filter.dart`, `heater.dart`, `feeder.dart` – status and commands
+    of the professionel 5e filter, thermocontrol+e heater and autofeeder+
+  - `eheim/hub.dart` – `EheimHubBase`: one connection to a mesh; finds its
+    devices, polls them, keeps paused filters off and reconnects by itself
+  - `eheim/finder.dart` – scans the Wi-Fi subnet when `.local` does not
+    resolve
+  - `chihiros/protocol.dart` – Chihiros command framing and models
+- `lib/eheim/` – EHEIM digital over Wi-Fi in the app. Devices speak JSON
+  over `ws://<host>/ws` (default host `eheimdigital.local`) and form one
+  mesh: connecting to any device reaches all of them.
+  - `hub.dart` – `EheimHub`: the shared hub as a `ChangeNotifier`, asking
+    for the Android local network permission (`local_network.dart`)
   - `networks.dart`, `store.dart` – the saved meshes (`shared_preferences`)
-  - `finder.dart` – scans the Wi-Fi subnet when `.local` does not resolve
   - `flow_history.dart`, `flow_chart.dart` – hourly record of each filter's
     flow vs. clean filter, and its chart
   - `*_page.dart`, `widgets.dart` – screens
   To support a new device type: give its `EheimDeviceType` a `dataTitle` and
-  `getDataTitle`, add a status/commands file, a getter on `EheimDevice`, a
-  page, and a case in `device_page.dart`.
+  `getDataTitle`, add a status/commands file and a getter on `EheimDevice`
+  (in `aquarium_core`), a page and a case in `device_page.dart`, and its
+  JSON and commands in `server/lib/src/api.dart` plus a view in
+  `web_page.dart`.
 - `lib/chihiros/` – Chihiros over Bluetooth LE (`flutter_blue_plus`).
   Devices speak framed byte commands over the Nordic UART service.
-  - `protocol.dart` – command framing, models recognised by advertised name
+  (command framing and models are in `aquarium_core`)
   - `ble.dart` – scanning and connecting (the only `flutter_blue_plus` code)
   - `device.dart` – one saved device; connects only while its page is open
   - `devices.dart` – the saved devices (`shared_preferences`)
@@ -56,10 +68,16 @@ aquarium devices from **Chihiros** and **EHEIM**.
   Flutter engine, so Dart keeps running when the screen is closed or swiped
   away. `FilterAlerts.kt` shows filter fault notifications.
 - `test/` – unit and widget tests
+- `server/` – local web server for EHEIM devices (see `server/README.md`):
+  `dart:io` HTTP server with a JSON API and a WebSocket, a built-in page
+  (`lib/src/web_page.dart`, plain HTML/JS), saved networks in
+  `~/.aquarium-checker/server.json`. No Bluetooth (Chihiros) yet.
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history
 - `.github/workflows/ci.yml` – checks, APK build, GitHub Release
 - `.github/workflows/ios.yml` – manual, unsigned iOS build check
+- `.github/workflows/server.yml` – checks of `packages/` and `server/`, and
+  a macOS build of the server as an artifact
 
 ## Commands
 
@@ -71,7 +89,17 @@ flutter test
 flutter build apk --release
 ```
 
+For `packages/aquarium_core` and `server/` (pure Dart, run in each folder):
+
+```sh
+dart pub get
+dart format .
+dart analyze --fatal-infos
+dart test                     # server only
+```
+
 Run format, analyze and test before every commit: CI runs the same checks.
+A change in `packages/aquarium_core` needs both the app's and the server's.
 
 Work on `main` and push directly to it; no feature branch or pull request is
 needed.
@@ -84,6 +112,9 @@ Format check, analyze and tests run on every pull request and every push to
 - pull requests → checks and APK as a workflow artifact only, no release
 - push to `main` → GitHub Release `v<MAJOR>.<MINOR>.<run number>` with the APK
   and a changelog (commits since the previous release)
+
+Changes only under `server/` skip the app's CI and are left out of its
+changelog; `server.yml` checks them instead (no release).
 
 Releases happen only from `main`. Pushes to other branches run no CI until a
 pull request is opened for them.

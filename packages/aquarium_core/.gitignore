@@ -1,1 +1,3 @@
 .dart_tool/
+# A library: the app and the server lock its dependencies.
+pubspec.lock

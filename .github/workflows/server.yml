@@ -1,0 +1,84 @@
+# The local web server (server/) and the code it shares with the app
+# (packages/aquarium_core). Checks run on pull requests and pushes to main
+# that touch them; a macOS (Apple silicon) build of the server is kept as a
+# workflow artifact. The app's own CI (ci.yml) runs separately.
+name: Server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/**'
+      - 'packages/**'
+      - '.github/workflows/server.yml'
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'packages/**'
+      - '.github/workflows/server.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: server-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Same as ci.yml, so the app and the server use the same Dart.
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  checks:
+    name: Format, analyze, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Shared package
+        working-directory: packages/aquarium_core
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed .
+          dart analyze --fatal-infos
+
+      - name: Server
+        working-directory: server
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed .
+          dart analyze --fatal-infos
+          dart test
+
+  macos:
+    name: Build for macOS
+    needs: checks
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Compile
+        working-directory: server
+        run: |
+          dart pub get
+          mkdir -p dist
+          dart compile exe bin/aquarium_server.dart -o dist/aquarium-server
+          dist/aquarium-server --help
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aquarium-server-macos
+          path: server/dist/aquarium-server
+          retention-days: 30

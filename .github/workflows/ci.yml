@@ -13,7 +13,11 @@ on:
   push:
     branches: [main]
     tags-ignore: ['**']
+    # The local web server has its own workflow (server.yml) and no app
+    # release. Changes to packages/ still run here: the app uses them.
+    paths-ignore: ['server/**', '.github/workflows/server.yml']
   pull_request:
+    paths-ignore: ['server/**', '.github/workflows/server.yml']
   workflow_dispatch:
 
 concurrency:

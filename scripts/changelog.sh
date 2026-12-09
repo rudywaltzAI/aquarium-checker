@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes release notes in Markdown to stdout: every commit since the previous
-# full release (a vX.Y.Z tag without a suffix) up to HEAD.
+# full release (a vX.Y.Z tag without a suffix) up to HEAD. Commits that only
+# change the local web server (server/) are left out: they are not in the app.
 # Usage: scripts/changelog.sh <new-tag>
 set -euo pipefail
 
@@ -16,7 +17,8 @@ else
 fi
 echo
 
-commits="$(git log --no-merges --pretty='- %s (%h)' "$range")"
+commits="$(git log --no-merges --pretty='- %s (%h)' "$range" -- . \
+  ':(exclude)server' ':(exclude).github/workflows/server.yml')"
 if [[ -n "$commits" ]]; then
   echo "$commits"
 else

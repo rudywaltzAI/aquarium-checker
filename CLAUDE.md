@@ -2,15 +2,48 @@
 
 ## Project overview
 
-Aquarium Checker is an Android app that lets you connect to and manage your
-aquarium devices from **Chihiros** and **EHEIM**.
+Aquarium Checker lets you connect to and manage your aquarium devices from
+**Chihiros** and **EHEIM**. It comes in two versions:
+
+- **Mobile app** (Flutter, Android; iOS planned) – `lib/`
+- **Web server** (pure Dart, `server/`) – runs on your own computer (a Mac
+  with `server/run.sh`) and serves a page you open in the browser at
+  `http://localhost:8080`; with `--lan` phones and tablets on the same Wi-Fi
+  can open it too. Saves its networks, device names and flow history in
+  `~/.aquarium-checker/`. See `server/README.md`.
 
 - Chihiros devices are reached over Bluetooth LE.
 - EHEIM digital devices are reached over the local Wi-Fi network.
 
-`server/` is a second front end: a local web server (pure Dart, runs on a
-Mac with `server/run.sh`) for the EHEIM devices. The app and the server
-share the protocol code in `packages/aquarium_core`.
+Both versions share the protocol and device logic in
+`packages/aquarium_core`.
+
+## Keep the app and the web server in sync
+
+The app and the web server should offer the same features and behave the
+same, as far as each platform allows. When you change one, change the other
+in the same commit:
+
+- Put device logic (parsing statuses, building commands, rules such as
+  keeping a paused filter off, recording flow history) in
+  `packages/aquarium_core`, never in only one front end. Each front end only
+  shows it: Flutter screens in `lib/`, and the JSON in
+  `server/lib/src/api.dart` plus the page in `server/lib/src/web_page.dart`.
+- A new device type, control, setting, status field or wording change goes
+  into both, with tests on both sides (`test/` and `server/test/`).
+- Keep labels, units, limits and choices the same (mode names, pause lengths,
+  temperature steps, number and date formats).
+- If something cannot be done on one side yet, say so in its docs and keep
+  the list below current.
+
+Known differences now:
+
+- Chihiros (Bluetooth) devices are only in the app; the server has no
+  Bluetooth yet.
+- The app runs in the background and shows filter fault notifications
+  (Android foreground service); the server shows faults only on its page.
+- Each version keeps its own saved networks, names and flow history; they
+  are not shared between phone and computer.
 
 ## Stack
 

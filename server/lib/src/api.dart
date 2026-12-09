@@ -1,4 +1,5 @@
 import 'package:aquarium_core/eheim/feeder.dart';
+import 'package:aquarium_core/eheim/flow_history.dart';
 import 'package:aquarium_core/eheim/filter.dart';
 import 'package:aquarium_core/eheim/heater.dart';
 import 'package:aquarium_core/eheim/hub.dart';
@@ -7,18 +8,38 @@ import 'networks.dart';
 
 /// The state the web page shows, as JSON.
 Map<String, dynamic> stateJson(ServerNetworks networks) => {
-  'networks': [for (final hub in networks.hubs) networkJson(hub)],
+  'networks': [
+    for (final hub in networks.hubs) networkJson(hub, networks.flowHistory),
+  ],
 };
 
-Map<String, dynamic> networkJson(EheimHubBase hub) => {
+Map<String, dynamic> networkJson(
+  EheimHubBase hub, [
+  FlowHistoryBase? flowHistory,
+]) => {
   'host': hub.host,
   'state': hub.state.name,
   'error': hub.error,
   'reconnecting': hub.reconnecting,
-  'devices': [for (final device in hub.devices) deviceJson(hub, device)],
+  'devices': [
+    for (final device in hub.devices) deviceJson(hub, device, flowHistory),
+  ],
 };
 
-Map<String, dynamic> deviceJson(EheimHubBase hub, EheimDevice device) {
+/// The flow record of one filter: `samples` are `[minutes since 1970,
+/// percent, litres per hour]`, oldest first.
+Map<String, dynamic> flowHistoryJson(List<FlowSample> samples) => {
+  'samples': [
+    for (final s in samples)
+      [s.time.millisecondsSinceEpoch ~/ 60000, s.percent, s.litresPerHour],
+  ],
+};
+
+Map<String, dynamic> deviceJson(
+  EheimHubBase hub,
+  EheimDevice device, [
+  FlowHistoryBase? flowHistory,
+]) {
   final info = device.info;
   return {
     'mac': device.macAddress,
@@ -32,11 +53,11 @@ Map<String, dynamic> deviceJson(EheimHubBase hub, EheimDevice device) {
     'supported': device.type?.isSupported ?? false,
     'hasStatus': device.data != null,
     if (device.filter case final status?)
-      'filter': filterJson(
-        status,
-        info.metric,
-        hub.pausedUntil(status.macAddress),
-      ),
+      'filter': {
+        ...filterJson(status, info.metric, hub.pausedUntil(status.macAddress)),
+        // Changes when a sample is added: the page then fetches the record.
+        'historySamples': flowHistory?.samples(status.macAddress).length ?? 0,
+      },
     if (device.heater case final status?) 'heater': heaterJson(status),
     if (device.feeder case final status?) 'feeder': feederJson(status),
   };

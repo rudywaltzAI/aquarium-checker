@@ -85,6 +85,18 @@ const String webPage = r'''<!doctype html>
     padding: 8px 10px; margin: 8px 0; font-size: 14px;
   }
   .link { background: none; border: none; color: var(--accent); padding: 0; }
+  .chart svg { width: 100%; height: auto; display: block;
+    touch-action: none; cursor: crosshair; }
+  .chart svg text { font-size: 11px; fill: var(--muted); }
+  .chart .grid { stroke: var(--line); stroke-width: 1; }
+  .chart .line { stroke: var(--accent); stroke-width: 2; fill: none;
+    stroke-linejoin: round; stroke-linecap: round; }
+  .chart .dot { fill: var(--accent); }
+  .chart .cross { stroke: var(--muted); stroke-width: 1; }
+  .chart .ring { fill: var(--card); }
+  .readout { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
+  .readout b { font-size: 20px; }
+  .row.tight button { padding: 4px 10px; font-size: 13px; }
   #toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
     background: var(--text); color: var(--bg); padding: 9px 16px;
@@ -189,7 +201,149 @@ const facts = (rows) => `<dl class="facts">${rows.filter(Boolean).map(
 const section = (label, body) =>
   `<div class="section"><div class="label">${esc(label)}</div>${body}</div>`;
 
-function filterView(f) {
+// Flow history: fetched per filter whenever its number of samples changes.
+const histories = {}; // mac -> { count, samples: [[minutes, %, l/h]] }
+const chartRange = {}; // mac -> range id
+const chartPick = {}; // mac -> minutes of the pointed-at sample
+const chartMetric = {}; // mac -> whether the filter shows l/h
+const RANGES = [
+  { id: "week", label: "Week", days: 7 },
+  { id: "month", label: "Month", days: 30 },
+  { id: "year", label: "Year", days: 365 },
+  { id: "all", label: "All", days: null },
+];
+const W = 360, H = 200, MAX_GAP = 180;
+
+function wantHistory(mac, count) {
+  const known = histories[mac];
+  if (known && (known.count === count || known.loading)) return;
+  histories[mac] = { count: known?.count, samples: known?.samples ?? [],
+    loading: true };
+  fetch(`/api/flow-history/${enc(mac)}`)
+    .then((r) => r.json())
+    .then((j) => {
+      histories[mac] = { count, samples: j.samples ?? [], loading: false };
+      redrawChart(mac);
+    })
+    .catch(() => { histories[mac].loading = false; });
+}
+
+const dayText = (minutes) => new Date(minutes * 60000)
+  .toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const dateTimeText = (minutes) => {
+  const d = new Date(minutes * 60000);
+  return `${dateText(d)} ${clock(d.getHours() * 60 + d.getMinutes())}`;
+};
+
+function chartView(mac) {
+  const all = histories[mac]?.samples ?? [];
+  const range = RANGES.find((r) => r.id === (chartRange[mac] ?? "week"));
+  const now = Math.floor(Date.now() / 60000);
+  const from = range.days === null ? (all[0]?.[0] ?? now)
+    : now - range.days * 24 * 60;
+  const samples = all.filter((s) => s[0] >= from);
+  const buttons = `<div class="row tight">${RANGES.map((r) =>
+    `<button class="${r.id === range.id ? "selected" : "secondary"}"` +
+    ` data-range="${r.id}">${r.label}</button>`).join("")}</div>`;
+  if (!samples.length) {
+    return buttons + `<p class="small muted">${all.length
+      ? "No readings in this time span."
+      : "No readings yet. The first one is recorded within an hour."}</p>`;
+  }
+  // Percent axis as in the app: whole tens around the readings, 20 at least.
+  let lo = samples.reduce((m, s) => Math.min(m, s[1]), Infinity);
+  let hi = samples.reduce((m, s) => Math.max(m, s[1]), -Infinity);
+  lo = Math.max(0, Math.floor((lo - 5) / 10) * 10);
+  hi = Math.ceil((hi + 5) / 10) * 10;
+  if (hi - lo < 20) hi = lo + 20;
+  const step = hi - lo <= 60 ? 10 : hi - lo <= 120 ? 20 : 50;
+  const end = Math.max(now, from + 60);
+  const L = 40, R = W - 8, T = 8, B = H - 22;
+  const x = (m) => L + Math.min(1, Math.max(0, (m - from) / (end - from))) *
+    (R - L);
+  const y = (p) => B - (p - lo) / (hi - lo) * (B - T);
+
+  let svg = "";
+  for (let p = lo; p <= hi; p += step) {
+    svg += `<line class="grid" x1="${L}" x2="${R}" y1="${y(p)}" y2="${y(p)}"/>` +
+      `<text x="${L - 6}" y="${y(p) + 4}" text-anchor="end">${p} %</text>`;
+  }
+  const mid = Math.round((from + end) / 2);
+  svg += `<text x="${L}" y="${H - 6}">${esc(dayText(from))}</text>` +
+    `<text x="${(L + R) / 2}" y="${H - 6}" text-anchor="middle">` +
+    `${esc(dayText(mid))}</text>` +
+    `<text x="${R}" y="${H - 6}" text-anchor="end">${esc(dayText(end))}</text>`;
+  // One path, broken where hours are missing; lone readings as dots.
+  let d = "";
+  samples.forEach((s, i) => {
+    const joined = i > 0 && s[0] - samples[i - 1][0] <= MAX_GAP;
+    const joinsNext = i + 1 < samples.length &&
+      samples[i + 1][0] - s[0] <= MAX_GAP;
+    const px = x(s[0]).toFixed(1), py = y(s[1]).toFixed(1);
+    d += `${joined ? "L" : "M"}${px} ${py}`;
+    if (!joined && !joinsNext) {
+      svg += `<circle class="dot" cx="${px}" cy="${py}" r="3"/>`;
+    }
+  });
+  svg += `<path class="line" d="${d}"/>`;
+
+  const picked = samples.find((s) => s[0] === chartPick[mac]);
+  const shown = picked ?? samples[samples.length - 1];
+  if (picked) {
+    const px = x(picked[0]), py = y(picked[1]);
+    svg += `<line class="cross" x1="${px}" x2="${px}" y1="${T}" y2="${B}"/>` +
+      `<circle class="ring" cx="${px}" cy="${py}" r="6"/>` +
+      `<circle class="dot" cx="${px}" cy="${py}" r="4"/>`;
+  }
+  const metric = chartMetric[mac] ?? true;
+  const flow = metric ? `${shown[2]} l/h`
+    : `${Math.round(shown[2] / 3.785411784)} gal/h`;
+  return buttons +
+    `<div class="readout"><b>${shown[1]} %</b><span class="small muted">` +
+    `${esc(flow)} · ${esc(dateTimeText(shown[0]))}</span></div>` +
+    `<svg viewBox="0 0 ${W} ${H}" data-from="${from}" data-end="${end}"` +
+    ` role="img" aria-label="Flow vs. clean filter: ${samples.length}` +
+    ` readings, latest ${samples[samples.length - 1][1]} %">${svg}</svg>`;
+}
+
+function historyView(mac, f, metric) {
+  chartMetric[mac] = metric;
+  wantHistory(mac, f.historySamples);
+  return section("Flow history",
+    `<div class="small muted" style="margin-bottom:6px">Flow vs. clean ` +
+    `filter, recorded once an hour while this server runs and the filter ` +
+    `measures its flow (constant flow mode).</div>` +
+    `<div class="chart" data-chart="${esc(mac)}">${chartView(mac)}</div>`);
+}
+
+function redrawChart(mac) {
+  document.querySelectorAll(".chart[data-chart]").forEach((el) => {
+    if (el.dataset.chart === mac) el.innerHTML = chartView(mac);
+  });
+}
+
+function pickOnChart(event) {
+  const svg = event.target.closest?.(".chart svg");
+  if (!svg) return;
+  const mac = svg.closest(".chart").dataset.chart;
+  const from = Number(svg.dataset.from), end = Number(svg.dataset.end);
+  const box = svg.getBoundingClientRect();
+  const vx = (event.clientX - box.left) / box.width * W;
+  const at = from + (vx - 40) / (W - 48) * (end - from);
+  let best = null;
+  for (const s of histories[mac]?.samples ?? []) {
+    if (s[0] < from) continue;
+    if (!best || Math.abs(s[0] - at) < Math.abs(best[0] - at)) best = s;
+  }
+  if (best && best[0] !== chartPick[mac]) {
+    chartPick[mac] = best[0];
+    redrawChart(mac);
+  }
+}
+document.addEventListener("pointermove", pickOnChart);
+document.addEventListener("pointerdown", pickOnChart);
+
+function filterView(f, mac, metric) {
   const parts = [];
   if (f.error) {
     parts.push(`<div class="alert"><b>${esc(f.error.label)}</b><br>` +
@@ -236,6 +390,7 @@ function filterView(f) {
       `${f.flowSteps[step]} ${f.flowUnit}`, step, f.flowSteps.length,
       "flowStep")));
   }
+  parts.push(historyView(mac, f, metric));
   return parts.join("");
 }
 
@@ -286,7 +441,7 @@ function feederView(f) {
 
 function deviceView(network, d) {
   let body;
-  if (d.filter) body = filterView(d.filter);
+  if (d.filter) body = filterView(d.filter, d.mac, d.metric);
   else if (d.heater) body = heaterView(d.heater);
   else if (d.feeder) body = feederView(d.feeder);
   else if (!d.supported) {
@@ -333,6 +488,15 @@ function render() {
     ? state.networks.map(networkView).join("")
     : `<p class="muted">No EHEIM network saved yet. Add one above.</p>`;
 }
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-range]");
+  if (!button) return;
+  const mac = button.closest(".chart").dataset.chart;
+  chartRange[mac] = button.dataset.range;
+  delete chartPick[mac];
+  redrawChart(mac);
+});
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-action], button[data-net]");

@@ -2,12 +2,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aquarium_core/eheim/flow_history.dart';
 import 'package:aquarium_core/eheim/hub.dart';
 import 'package:aquarium_server/aquarium_server.dart';
 import 'package:test/test.dart';
 
 const filterMac = '80:7D:3A:00:11:22';
 const heaterMac = '80:7D:3A:00:33:44';
+
+class MemoryFlowHistoryStore implements FlowHistoryStore {
+  final saved = <String, List<FlowSample>>{};
+
+  @override
+  Future<List<FlowSample>> load(String mac) async => [...?saved[mac]];
+
+  @override
+  Future<void> save(String mac, List<FlowSample> samples) async =>
+      saved[mac] = [...samples];
+}
 
 class FakeConnection implements EheimConnection {
   final incoming = StreamController<dynamic>();
@@ -35,14 +47,18 @@ Map<String, dynamic> usrdta(String mac, int version, String name) => {
   'unit': 0,
 };
 
-Map<String, dynamic> filterData({int filterActive = 1, int pumpMode = 16}) => {
+Map<String, dynamic> filterData({
+  int filterActive = 1,
+  int pumpMode = 16,
+  int dfsFaktor = 0,
+}) => {
   'title': 'FILTER_DATA',
   'from': filterMac,
   'version': 74,
   'filterActive': filterActive,
   'pumpMode': pumpMode,
   'freq': 5100,
-  'dfsFaktor': 0,
+  'dfsFaktor': dfsFaktor,
   'freqSoll': 5100,
   'sollStep': 4,
   'serviceHour': 1234,
@@ -76,12 +92,17 @@ void main() {
   late AquariumServer server;
   late Uri base;
   late HttpClient client;
+  late MemoryFlowHistoryStore flowStore;
+  late DateTime now;
 
   setUp(() async {
     connection = FakeConnection();
     store = MemoryConfigStore(SavedConfig(names: {heaterMac: 'Main heater'}));
+    flowStore = MemoryFlowHistoryStore();
+    now = DateTime(2026, 12, 9, 10);
     networks = ServerNetworks(
       store: store,
+      flowHistory: ServerFlowHistory(store: flowStore, clock: () => now),
       hubFactory: (host) => ServerHub(
         host,
         connector: (_) async => connection,
@@ -307,6 +328,62 @@ void main() {
     );
     expect(status, 403);
     expect(networks.hubs, isEmpty);
+  });
+
+  test('records the flow every hour and serves the record', () async {
+    flowStore.saved[filterMac] = [
+      FlowSample(DateTime(2026, 12, 9, 8), 100, 650),
+    ];
+    await addNetwork();
+    // Constant flow mode, where the filter measures its flow.
+    Future<void> status() async {
+      connection.receive(filterData(pumpMode: 1, dfsFaktor: 2000));
+      await pumpEventQueue();
+    }
+
+    await status(); // loads the saved record
+    await status();
+    now = now.add(const Duration(minutes: 20));
+    await status(); // too soon for another
+    now = now.add(const Duration(hours: 1));
+    await status();
+
+    expect(flowStore.saved[filterMac], hasLength(3));
+    final (code, json) = await call('GET', '/api/flow-history/$filterMac');
+    expect(code, 200);
+    final samples = json['samples'] as List;
+    expect(samples, hasLength(3));
+    expect(samples.first, [
+      DateTime(2026, 12, 9, 8).millisecondsSinceEpoch ~/ 60000,
+      100,
+      650,
+    ]);
+    // 51 Hz at factor 2000 measures 612 l/h of a nominal 620 l/h.
+    expect(samples.last.sublist(1), [99, 612]);
+
+    final (_, state) = await call('GET', '/api/state');
+    expect(state['networks'][0]['devices'][0]['filter']['historySamples'], 3);
+  });
+
+  test('keeps the flow record in files', () async {
+    final dir = await Directory.systemTemp.createTemp('aquarium');
+    addTearDown(() => dir.delete(recursive: true));
+    final files = FileFlowHistoryStore('${dir.path}/flow-history');
+    expect(await files.load(filterMac), isEmpty);
+    final samples = [
+      FlowSample(DateTime(2026, 12, 8, 14), 99, 606),
+      FlowSample(DateTime(2026, 12, 8, 15), 97, 598),
+    ];
+    await files.save(filterMac, samples);
+    expect(await files.load(filterMac), samples);
+    expect(
+      File('${dir.path}/flow-history/80-7D-3A-00-11-22.txt').existsSync(),
+      isTrue,
+    );
+    expect(
+      FileConfigStore('${dir.path}/server.json').flowHistoryDirectory,
+      '${dir.path}/flow-history',
+    );
   });
 
   test('reads and writes the configuration file', () async {

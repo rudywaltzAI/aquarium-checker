@@ -56,7 +56,12 @@ Future<void> main(List<String> arguments) async {
   final store = configPath == null
       ? FileConfigStore.inHome()
       : FileConfigStore(configPath);
-  final networks = ServerNetworks(store: store);
+  final networks = ServerNetworks(
+    store: store,
+    flowHistory: ServerFlowHistory(
+      store: FileFlowHistoryStore(store.flowHistoryDirectory),
+    ),
+  );
   final lan = options.flag('lan');
   final server = AquariumServer(networks, lan: lan);
 

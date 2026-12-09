@@ -69,6 +69,19 @@ programs downloaded from the internet. To allow it, run
 `xattr -d com.apple.quarantine aquarium-server` and then
 `chmod +x aquarium-server` once.
 
+## Flow history
+
+Each filter card shows the **flow history**: the measured flow as a share of
+what clean filter media would give at that pump speed, recorded once an hour.
+A share that falls over the weeks means the filter needs cleaning. Point at
+the chart to read any hour; **Week**, **Month**, **Year** and **All** choose
+the time span.
+
+The server records it only while it runs and while the filter measures its
+flow, which it does in **constant flow** mode. It keeps two years in
+`~/.aquarium-checker/flow-history/`, one text file per filter. The phone app
+keeps its own record on the phone; the two are separate.
+
 ## Pausing a filter
 
 As in the app, a filter turns itself back on a few minutes after it is

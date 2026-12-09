@@ -14,6 +14,7 @@ typedef Scanner = Future<List<String>> Function();
 /// The web server: the page at `/` and a JSON API under `/api`.
 ///
 /// - `GET  /api/state` – every network and device
+/// - `GET  /api/flow-history/<mac>` – a filter's hourly flow record
 /// - `GET  /api/events` – WebSocket; sends the state after every change
 /// - `POST /api/networks` `{"host": …}` – saves a network and connects
 /// - `DELETE /api/networks/<host>` – forgets a network
@@ -137,6 +138,15 @@ class AquariumServer {
     if (api case ['state']) {
       if (method != 'GET') return _methodNotAllowed(response);
       return _json(response, HttpStatus.ok, stateJson(networks));
+    }
+    if (api case ['flow-history', final mac]) {
+      if (method != 'GET') return _methodNotAllowed(response);
+      await networks.flowHistory.load(mac);
+      return _json(
+        response,
+        HttpStatus.ok,
+        flowHistoryJson(networks.flowHistory.samples(mac)),
+      );
     }
     if (api case ['events']) {
       if (!WebSocketTransformer.isUpgradeRequest(request)) {

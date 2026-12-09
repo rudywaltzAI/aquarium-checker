@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aquarium_core/eheim/flow_history.dart';
 import 'package:aquarium_core/eheim/hub.dart';
 
 /// A connection to one EHEIM digital network, for the server.
@@ -28,6 +29,54 @@ class ServerHub extends EheimHubBase {
   void shutdown() {
     super.shutdown();
     unawaited(_changes.close());
+  }
+}
+
+/// The hourly flow record of the filters, for the server.
+class ServerFlowHistory extends FlowHistoryBase {
+  ServerFlowHistory({super.store, super.clock});
+
+  final _changes = StreamController<void>.broadcast();
+
+  /// An event when samples are loaded or recorded.
+  Stream<void> get changes => _changes.stream;
+
+  @override
+  void changed() {
+    if (!_changes.isClosed) _changes.add(null);
+  }
+
+  @override
+  void close() {
+    super.close();
+    unawaited(_changes.close());
+  }
+}
+
+/// Keeps each filter's flow samples in a text file in [directory], in the
+/// same format as the app ([encodeFlowSamples]).
+class FileFlowHistoryStore implements FlowHistoryStore {
+  FileFlowHistoryStore(this.directory);
+
+  final String directory;
+
+  File _file(String mac) =>
+      File('$directory/${mac.replaceAll(RegExp('[^0-9A-Za-z]'), '-')}.txt');
+
+  @override
+  Future<List<FlowSample>> load(String mac) async {
+    final file = _file(mac);
+    if (!await file.exists()) return [];
+    return decodeFlowSamples(await file.readAsString());
+  }
+
+  @override
+  Future<void> save(String mac, List<FlowSample> samples) async {
+    final file = _file(mac);
+    await file.parent.create(recursive: true);
+    final temp = File('${file.path}.tmp');
+    await temp.writeAsString(encodeFlowSamples(samples));
+    await temp.rename(file.path);
   }
 }
 
@@ -75,6 +124,9 @@ class FileConfigStore implements ConfigStore {
 
   final String path;
 
+  /// Where the flow history goes: a folder next to the configuration file.
+  String get flowHistoryDirectory => '${File(path).parent.path}/flow-history';
+
   @override
   Future<SavedConfig> load() async {
     final file = File(path);
@@ -117,11 +169,21 @@ typedef ServerHubFactory = ServerHub Function(String host);
 /// The saved EHEIM networks, each kept connected, and the names given to
 /// their devices.
 class ServerNetworks {
-  ServerNetworks({required this.store, ServerHubFactory? hubFactory})
-    : _hubFactory = hubFactory ?? ServerHub.new;
+  ServerNetworks({
+    required this.store,
+    ServerHubFactory? hubFactory,
+    ServerFlowHistory? flowHistory,
+  }) : _hubFactory = hubFactory ?? ServerHub.new,
+       flowHistory = flowHistory ?? ServerFlowHistory() {
+    _historyChanges = this.flowHistory.changes.listen((_) => _changed());
+  }
 
   final ConfigStore store;
   final ServerHubFactory _hubFactory;
+
+  /// The hourly flow record of the filters, taken while the server runs.
+  final ServerFlowHistory flowHistory;
+  late final StreamSubscription<void> _historyChanges;
 
   final List<ServerHub> _hubs = [];
   final Map<ServerHub, StreamSubscription<void>> _subscriptions = {};
@@ -188,7 +250,12 @@ class ServerNetworks {
       ..customNameFor = ((mac) => _names[mac])
       ..onRenamed = _renamed;
     _hubs.add(hub);
-    _subscriptions[hub] = hub.changes.listen((_) => _changed());
+    _subscriptions[hub] = hub.changes.listen((_) {
+      for (final device in hub.devices) {
+        if (device.filter case final status?) flowHistory.record(status);
+      }
+      _changed();
+    });
     return hub;
   }
 
@@ -227,6 +294,8 @@ class ServerNetworks {
       hub.shutdown();
     }
     _hubs.clear();
+    await _historyChanges.cancel();
+    flowHistory.close();
     await _changes.close();
   }
 }

@@ -35,6 +35,8 @@ share the protocol code in `packages/aquarium_core`.
     devices, polls them, keeps paused filters off and reconnects by itself
   - `eheim/finder.dart` – scans the Wi-Fi subnet when `.local` does not
     resolve
+  - `eheim/flow_history.dart` – `FlowHistoryBase`: hourly record of each
+    filter's flow vs. clean filter, and its text format
   - `chihiros/protocol.dart` – Chihiros command framing and models
 - `lib/eheim/` – EHEIM digital over Wi-Fi in the app. Devices speak JSON
   over `ws://<host>/ws` (default host `eheimdigital.local`) and form one
@@ -42,8 +44,9 @@ share the protocol code in `packages/aquarium_core`.
   - `hub.dart` – `EheimHub`: the shared hub as a `ChangeNotifier`, asking
     for the Android local network permission (`local_network.dart`)
   - `networks.dart`, `store.dart` – the saved meshes (`shared_preferences`)
-  - `flow_history.dart`, `flow_chart.dart` – hourly record of each filter's
-    flow vs. clean filter, and its chart
+  - `flow_history.dart` – `FlowHistory` (the shared one as a
+    `ChangeNotifier`) kept in `shared_preferences`; `flow_chart.dart` – its
+    chart
   - `*_page.dart`, `widgets.dart` – screens
   To support a new device type: give its `EheimDeviceType` a `dataTitle` and
   `getDataTitle`, add a status/commands file and a getter on `EheimDevice`
@@ -70,8 +73,9 @@ share the protocol code in `packages/aquarium_core`.
 - `test/` – unit and widget tests
 - `server/` – local web server for EHEIM devices (see `server/README.md`):
   `dart:io` HTTP server with a JSON API and a WebSocket, a built-in page
-  (`lib/src/web_page.dart`, plain HTML/JS), saved networks in
-  `~/.aquarium-checker/server.json`. No Bluetooth (Chihiros) yet.
+  (`lib/src/web_page.dart`, plain HTML/JS, SVG flow chart), saved networks
+  in `~/.aquarium-checker/server.json` and the flow history in
+  `~/.aquarium-checker/flow-history/`. No Bluetooth (Chihiros) yet.
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history
 - `.github/workflows/ci.yml` – checks, APK build, GitHub Release

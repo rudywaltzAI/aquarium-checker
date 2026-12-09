@@ -1,47 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:aquarium_core/chihiros/bluetooth.dart';
 import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import 'device.dart';
-
-/// A Bluetooth device seen by a scan.
-class ChihirosAdvert {
-  const ChihirosAdvert({required this.id, required this.name, this.rssi});
-
-  final String id;
-
-  /// The advertised name; may be empty.
-  final String name;
-
-  /// Signal strength in dBm, if known.
-  final int? rssi;
-
-  bool get looksLikeChihiros => ChihirosModel.looksLikeChihiros(name);
-}
-
-/// Thrown when Bluetooth cannot be used for a scan.
-class ChihirosBluetoothException implements Exception {
-  const ChihirosBluetoothException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-/// Looks for Bluetooth LE devices nearby.
-abstract interface class ChihirosScanner {
-  /// Scans for [duration], calling [onFound] with everything seen so far.
-  Future<void> scan({
-    required void Function(List<ChihirosAdvert> found) onFound,
-    Duration duration,
-  });
-
-  Future<void> stop();
-}
+export 'package:aquarium_core/chihiros/bluetooth.dart'
+    show ChihirosAdvert, ChihirosBluetoothException, ChihirosScanner;
 
 const _bluetoothDenied =
     'Aquarium Checker is not allowed to use Bluetooth. Allow it in '

@@ -2,20 +2,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'local_network.dart';
 import 'protocol.dart';
+
+/// Asks for access to the local network. Returns whether it is allowed.
+typedef LocalNetworkAccess = Future<bool> Function();
+
+Future<bool> _alwaysAllowed() async => true;
 
 /// Checks whether an EHEIM digital device answers at [host].
 typedef EheimProbe = Future<bool> Function(String host);
 
-/// Lists the IPv4 addresses of the phone on the local network.
+/// Lists the IPv4 addresses of this phone or computer on the local network.
 typedef LocalAddresses = Future<List<String>> Function();
 
 /// Finds EHEIM digital devices on the local network without mDNS.
 ///
 /// `eheimdigital.local` is resolved over multicast, which many Android phones
 /// and Wi-Fi extenders or mesh systems (for example when the phone is on
-/// 5 GHz and the devices on 2.4 GHz) do not pass on. This scans the phone's
+/// 5 GHz and the devices on 2.4 GHz) do not pass on. This scans the device's
 /// own /24 subnet instead and asks every address that answers on port 80
 /// whether it speaks the EHEIM protocol.
 class EheimFinder {
@@ -25,8 +29,8 @@ class EheimFinder {
     this.parallel = 32,
     LocalNetworkAccess? localNetworkAccess,
   }) : _probe = probe ?? probeEheim,
-       _localAddresses = localAddresses ?? _phoneAddresses,
-       _localNetworkAccess = localNetworkAccess ?? requestLocalNetworkAccess;
+       _localAddresses = localAddresses ?? _ownAddresses,
+       _localNetworkAccess = localNetworkAccess ?? _alwaysAllowed;
 
   final LocalNetworkAccess _localNetworkAccess;
 
@@ -35,7 +39,7 @@ class EheimFinder {
   final int parallel;
 
   /// The addresses that would be scanned: every host of each private /24
-  /// subnet the phone is on, except the phone itself.
+  /// subnet this machine is on, except the machine itself.
   Future<List<String>> candidates() async {
     final own = (await _localAddresses()).where(isPrivateIPv4).toList();
     final hosts = <String>{};
@@ -86,7 +90,7 @@ class LocalNetworkDeniedException implements Exception {
   const LocalNetworkDeniedException();
 
   @override
-  String toString() => localNetworkDeniedMessage;
+  String toString() => 'Not allowed to reach devices on the local network.';
 }
 
 int _lastOctet(String ip) => int.tryParse(ip.split('.').last) ?? 0;
@@ -120,7 +124,7 @@ bool isEheimFrame(Object? message) {
   );
 }
 
-Future<List<String>> _phoneAddresses() async {
+Future<List<String>> _ownAddresses() async {
   final interfaces = await NetworkInterface.list(
     type: InternetAddressType.IPv4,
   );

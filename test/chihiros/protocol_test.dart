@@ -1,4 +1,4 @@
-import 'package:aquarium_checker/chihiros/protocol.dart';
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

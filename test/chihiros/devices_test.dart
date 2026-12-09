@@ -1,6 +1,6 @@
 import 'package:aquarium_checker/chihiros/device.dart';
 import 'package:aquarium_checker/chihiros/devices.dart';
-import 'package:aquarium_checker/chihiros/protocol.dart';
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';

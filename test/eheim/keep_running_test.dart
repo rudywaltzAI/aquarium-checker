@@ -78,7 +78,7 @@ void main() {
     await tester.pump();
     expect(hub.state, HubState.disconnected);
 
-    await tester.pump(EheimHub.reconnectDelays.first);
+    await tester.pump(EheimHubBase.reconnectDelays.first);
     await tester.pump();
     expect(hub.state, HubState.connected);
     networks.dispose();
@@ -98,19 +98,19 @@ void main() {
     expect(attempts, 1);
     expect(hub.reconnecting, isTrue);
 
-    for (final delay in EheimHub.reconnectDelays) {
+    for (final delay in EheimHubBase.reconnectDelays) {
       await tester.pump(delay);
       await tester.pump();
     }
-    expect(attempts, 1 + EheimHub.reconnectDelays.length);
-    await tester.pump(EheimHub.reconnectDelays.last);
+    expect(attempts, 1 + EheimHubBase.reconnectDelays.length);
+    await tester.pump(EheimHubBase.reconnectDelays.last);
     await tester.pump();
-    expect(attempts, 2 + EheimHub.reconnectDelays.length);
+    expect(attempts, 2 + EheimHubBase.reconnectDelays.length);
 
     await hub.disconnect();
     expect(hub.reconnecting, isFalse);
     await tester.pump(const Duration(minutes: 5));
-    expect(attempts, 2 + EheimHub.reconnectDelays.length);
+    expect(attempts, 2 + EheimHubBase.reconnectDelays.length);
     hub.dispose();
   });
 

@@ -1,8 +1,9 @@
+import 'package:aquarium_core/eheim/finder.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'device_page.dart';
-import 'finder.dart';
 import 'hub.dart';
+import 'local_network.dart';
 import 'networks.dart';
 
 /// Finds EHEIM digital devices on the Wi-Fi network and saves them.
@@ -23,7 +24,9 @@ class AddDevicePage extends StatefulWidget {
 
 class _AddDevicePageState extends State<AddDevicePage> {
   final _hostField = TextEditingController(text: eheimDefaultHost);
-  late final EheimFinder _finder = widget.finder ?? EheimFinder();
+  late final EheimFinder _finder =
+      widget.finder ??
+      EheimFinder(localNetworkAccess: requestLocalNetworkAccess);
 
   /// The hub being tried; not saved until the user adds its devices.
   EheimHub? _hub;
@@ -49,8 +52,8 @@ class _AddDevicePageState extends State<AddDevicePage> {
           }
         },
       );
-    } on LocalNetworkDeniedException catch (e) {
-      _searchError = e.toString();
+    } on LocalNetworkDeniedException {
+      _searchError = localNetworkDeniedMessage;
     } on Object {
       found = const [];
     }

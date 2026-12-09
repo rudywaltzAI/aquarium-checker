@@ -1,7 +1,7 @@
-import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/flow_chart.dart';
 import 'package:aquarium_checker/eheim/flow_history.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

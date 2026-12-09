@@ -3,10 +3,9 @@ library;
 
 import 'dart:async';
 
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import 'filter.dart';
 
 /// One hourly reading of a filter.
 @immutable

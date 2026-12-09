@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:aquarium_checker/eheim/finder.dart';
+import 'package:aquarium_core/eheim/finder.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

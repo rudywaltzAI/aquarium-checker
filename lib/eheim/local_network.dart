@@ -2,8 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// Asks for access to the local network. Returns whether it is allowed.
-typedef LocalNetworkAccess = Future<bool> Function();
+export 'package:aquarium_core/eheim/finder.dart' show LocalNetworkAccess;
 
 const _channel = MethodChannel('aquarium_checker/local_network');
 

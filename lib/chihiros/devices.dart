@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ble.dart';
 import 'device.dart';
-import 'protocol.dart';
 
 /// A saved Chihiros device as kept between app launches.
 class ChihirosRecord {

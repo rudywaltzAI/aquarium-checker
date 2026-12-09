@@ -1,6 +1,6 @@
+import 'package:aquarium_core/eheim/heater.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'heater.dart';
 import 'hub.dart';
 import 'widgets.dart';
 

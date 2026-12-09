@@ -1,11 +1,11 @@
 import 'package:aquarium_checker/chihiros/add_device_page.dart';
 import 'package:aquarium_checker/chihiros/ble.dart';
 import 'package:aquarium_checker/chihiros/devices.dart';
-import 'package:aquarium_checker/chihiros/protocol.dart';
 import 'package:aquarium_checker/eheim/add_device_page.dart';
-import 'package:aquarium_checker/eheim/finder.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
 import 'package:aquarium_checker/main.dart';
+import 'package:aquarium_core/chihiros/protocol.dart';
+import 'package:aquarium_core/eheim/finder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';

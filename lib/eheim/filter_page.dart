@@ -1,6 +1,6 @@
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'filter.dart';
 import 'flow_chart.dart';
 import 'hub.dart';
 import 'widgets.dart';

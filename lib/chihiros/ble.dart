@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'device.dart';
-import 'protocol.dart';
 
 /// A Bluetooth device seen by a scan.
 class ChihirosAdvert {

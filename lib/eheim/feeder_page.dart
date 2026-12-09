@@ -1,6 +1,6 @@
+import 'package:aquarium_core/eheim/feeder.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'feeder.dart';
 import 'hub.dart';
 import 'widgets.dart';
 

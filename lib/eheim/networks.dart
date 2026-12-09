@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:flutter/foundation.dart';
 
 import '../background.dart';
-import 'filter.dart';
 import 'flow_history.dart';
 import 'hub.dart';
 import 'store.dart';

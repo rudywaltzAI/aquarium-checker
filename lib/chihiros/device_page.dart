@@ -1,9 +1,9 @@
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../eheim/widgets.dart';
 import 'device.dart';
 import 'devices.dart';
-import 'protocol.dart';
 
 /// Icon for a kind of Chihiros device.
 IconData chihirosIcon(ChihirosKind kind) => switch (kind) {

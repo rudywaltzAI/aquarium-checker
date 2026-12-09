@@ -11,6 +11,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  aquarium_core:
+    path: packages/aquarium_core
   flutter:
     sdk: flutter
   flutter_blue_plus: ^2.3.16

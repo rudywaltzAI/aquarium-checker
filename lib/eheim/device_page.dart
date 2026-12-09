@@ -1,10 +1,10 @@
+import 'package:aquarium_core/eheim/protocol.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'feeder_page.dart';
 import 'filter_page.dart';
 import 'heater_page.dart';
 import 'hub.dart';
-import 'protocol.dart';
 import 'widgets.dart';
 
 /// The page for [device], chosen by its type.

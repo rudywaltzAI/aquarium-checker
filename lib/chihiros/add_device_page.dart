@@ -1,9 +1,9 @@
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ble.dart';
 import 'device_page.dart';
 import 'devices.dart';
-import 'protocol.dart';
 
 /// Finds Chihiros devices over Bluetooth and saves the ones the user picks.
 class AddChihirosPage extends StatefulWidget {

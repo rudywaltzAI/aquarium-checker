@@ -1,6 +1,6 @@
-import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/hub.dart';
-import 'package:aquarium_checker/eheim/protocol.dart';
+import 'package:aquarium_core/eheim/filter.dart';
+import 'package:aquarium_core/eheim/protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';

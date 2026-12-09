@@ -1,8 +1,7 @@
 import 'dart:async';
 
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:flutter/foundation.dart';
-
-import 'protocol.dart';
 
 /// An open Bluetooth connection to a Chihiros device.
 abstract interface class ChihirosLink {

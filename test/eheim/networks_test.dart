@@ -1,7 +1,7 @@
 import 'package:aquarium_checker/eheim/hub.dart';
-import 'package:aquarium_checker/eheim/filter.dart';
 import 'package:aquarium_checker/eheim/networks.dart';
 import 'package:aquarium_checker/eheim/store.dart';
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';

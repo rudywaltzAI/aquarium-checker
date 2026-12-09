@@ -63,8 +63,10 @@ dart compile exe bin/aquarium_server.dart -o aquarium-server
 ./aquarium-server --open
 ```
 
-CI builds this for Apple silicon Macs too: open the latest **Server** workflow
-run on GitHub and download the `aquarium-server-macos` artifact. macOS blocks
+CI can build this for Apple silicon Macs: on GitHub, open **Actions ›
+Server › Run workflow**, then download the `aquarium-server-macos` artifact
+from that run. This needs GitHub's macOS runners, which may not be available
+to your account. macOS blocks
 programs downloaded from the internet. To allow it, run
 `xattr -d com.apple.quarantine aquarium-server` and then
 `chmod +x aquarium-server` once.

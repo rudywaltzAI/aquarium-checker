@@ -80,8 +80,8 @@ share the protocol code in `packages/aquarium_core`.
 - `scripts/changelog.sh` – writes release notes from git history
 - `.github/workflows/ci.yml` – checks, APK build, GitHub Release
 - `.github/workflows/ios.yml` – manual, unsigned iOS build check
-- `.github/workflows/server.yml` – checks of `packages/` and `server/`, and
-  a macOS build of the server as an artifact
+- `.github/workflows/server.yml` – checks of `packages/` and `server/`;
+  a macOS build of the server as an artifact only when run by hand
 
 ## Commands
 

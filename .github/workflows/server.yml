@@ -1,7 +1,9 @@
 # The local web server (server/) and the code it shares with the app
 # (packages/aquarium_core). Checks run on pull requests and pushes to main
-# that touch them; a macOS (Apple silicon) build of the server is kept as a
-# workflow artifact. The app's own CI (ci.yml) runs separately.
+# that touch them. A macOS (Apple silicon) build of the server runs only when
+# started by hand (Actions › Server › Run workflow), since macOS runners may
+# not be available to the account; it is kept as a workflow artifact. The
+# app's own CI (ci.yml) runs separately.
 name: Server
 
 on:
@@ -58,6 +60,7 @@ jobs:
   macos:
     name: Build for macOS
     needs: checks
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 15
     steps:

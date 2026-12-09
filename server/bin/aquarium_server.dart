@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:aquarium_core/chihiros/bluetooth.dart';
 import 'package:aquarium_server/aquarium_server.dart';
 import 'package:args/args.dart';
 
@@ -19,6 +20,18 @@ Future<void> main(List<String> arguments) async {
       'open',
       negatable: false,
       help: 'Open the page in the browser once started.',
+    )
+    ..addFlag(
+      'bluetooth',
+      defaultsTo: true,
+      help:
+          'Chihiros devices over Bluetooth (macOS). The first use builds a '
+          'small helper, which needs Apple’s command line tools.',
+    )
+    ..addFlag(
+      'build-bluetooth',
+      negatable: false,
+      help: 'Build the Bluetooth helper now (macOS), then stop.',
     )
     ..addOption(
       'config',
@@ -46,6 +59,17 @@ Future<void> main(List<String> arguments) async {
       ..writeln(parser.usage);
     return;
   }
+  if (options.flag('build-bluetooth')) {
+    try {
+      stdout.writeln(
+        'Bluetooth helper: ${await buildMacosHelper(force: true)}',
+      );
+    } on ChihirosBluetoothException catch (e) {
+      stderr.writeln(e.message);
+      exit(1);
+    }
+    return;
+  }
   final port = int.tryParse(options.option('port')!);
   if (port == null || port < 0 || port > 65535) {
     stderr.writeln('--port must be a number from 0 to 65535');
@@ -63,7 +87,20 @@ Future<void> main(List<String> arguments) async {
     ),
   );
   final lan = options.flag('lan');
-  final server = AquariumServer(networks, lan: lan);
+  final bluetooth = options.flag('bluetooth') ? BluetoothHelper() : null;
+  final chihiros = bluetooth == null
+      ? null
+      : ServerChihirosDevices(
+          config: networks.config,
+          connector: helperConnector(bluetooth),
+          scanner: HelperChihirosScanner(bluetooth),
+        );
+  final server = AquariumServer(
+    networks,
+    chihiros: chihiros,
+    bluetooth: bluetooth,
+    lan: lan,
+  );
 
   final HttpServer http;
   try {
@@ -86,11 +123,8 @@ Future<void> main(List<String> arguments) async {
     ..writeln('Saved networks: ${store.path}')
     ..writeln('Press Ctrl+C to stop.');
 
-  try {
-    await networks.restore();
-  } on Object catch (e) {
-    stderr.writeln('Could not load ${store.path}: $e');
-  }
+  await networks.restore();
+  chihiros?.restore();
 
   if (options.flag('open')) unawaited(_openBrowser(url));
 
@@ -99,6 +133,8 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('\nStopping…');
     await sigint.cancel();
     await server.close();
+    await chihiros?.close();
+    await bluetooth?.close();
     await networks.close();
     exit(0);
   });

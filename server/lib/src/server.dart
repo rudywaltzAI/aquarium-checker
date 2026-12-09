@@ -2,9 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aquarium_core/chihiros/bluetooth.dart';
+import 'package:aquarium_core/chihiros/protocol.dart';
 import 'package:aquarium_core/eheim/finder.dart';
 
 import 'api.dart';
+import 'chihiros/api.dart';
+import 'chihiros/devices.dart';
+import 'chihiros/helper.dart';
 import 'networks.dart';
 import 'web_page.dart';
 
@@ -21,24 +26,44 @@ typedef Scanner = Future<List<String>> Function();
 /// - `POST /api/networks/<host>/connect` – connects again now
 /// - `POST /api/networks/<host>/devices/<mac>` `{"action": …, "value": …}`
 /// - `POST /api/scan` – looks for EHEIM devices on the local network
+/// - `POST /api/chihiros/scan` `{"seconds": 10}` – Bluetooth devices nearby
+/// - `POST /api/chihiros/devices` `{"id", "name", "kind", "customName"}` –
+///   saves a Chihiros device
+/// - `DELETE /api/chihiros/devices/<id>` – removes it
+/// - `POST /api/chihiros/devices/<id>` `{"action": …, "value": …}`
+///
+/// Chihiros devices are connected over Bluetooth while at least one page is
+/// open (its WebSocket), like the app connects while a device's page is
+/// open.
 ///
 /// There is no login: anyone who can reach the server can control the
 /// devices. By default it only listens on this computer. Requests from other
 /// web sites (a foreign `Origin`) and, when listening only on this computer,
 /// for other host names (DNS rebinding) are refused.
 class AquariumServer {
-  AquariumServer(this.networks, {Scanner? scanner, this.lan = false})
-    : _scanner = scanner ?? (() => EheimFinder().find());
+  AquariumServer(
+    this.networks, {
+    Scanner? scanner,
+    this.chihiros,
+    this.bluetooth,
+    this.lan = false,
+  }) : _scanner = scanner ?? (() => EheimFinder().find());
 
   final ServerNetworks networks;
   final Scanner _scanner;
+
+  /// The saved Chihiros devices; null without Bluetooth.
+  final ServerChihirosDevices? chihiros;
+
+  /// Shown on the page as the state of Bluetooth.
+  final BluetoothHelper? bluetooth;
 
   /// Whether other devices on the network may connect.
   final bool lan;
 
   HttpServer? _server;
   final Set<WebSocket> _sockets = {};
-  StreamSubscription<void>? _changes;
+  final List<StreamSubscription<void>> _changes = [];
   Timer? _pushTimer;
 
   /// Starts listening. Use port 0 for any free port.
@@ -48,14 +73,22 @@ class AquariumServer {
       port,
     );
     _server = server;
-    _changes = networks.changes.listen((_) => _schedulePush());
+    for (final changes in [
+      networks.changes,
+      ?chihiros?.changes,
+      ?bluetooth?.changes,
+    ]) {
+      _changes.add(changes.listen((_) => _schedulePush()));
+    }
     server.listen((request) => unawaited(_handle(request)));
     return server;
   }
 
   Future<void> close() async {
     _pushTimer?.cancel();
-    await _changes?.cancel();
+    for (final subscription in _changes) {
+      await subscription.cancel();
+    }
     for (final socket in [..._sockets]) {
       await socket.close();
     }
@@ -66,12 +99,23 @@ class AquariumServer {
   void _schedulePush() {
     _pushTimer ??= Timer(const Duration(milliseconds: 100), () {
       _pushTimer = null;
-      final text = jsonEncode(stateJson(networks));
+      final text = jsonEncode(_state());
       for (final socket in _sockets) {
         socket.add(text);
       }
     });
   }
+
+  Map<String, dynamic> _state() => {
+    ...stateJson(networks),
+    'chihiros': switch (chihiros) {
+      final chihiros? => chihirosJson(chihiros, bluetooth),
+      null => null,
+    },
+  };
+
+  /// Chihiros devices stay connected while a page is open.
+  void _pagesChanged() => chihiros?.watched = _sockets.isNotEmpty;
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
@@ -86,6 +130,10 @@ class AquariumServer {
         });
       }
       await _route(request);
+    } on ChihirosBluetoothException catch (e) {
+      await _json(response, HttpStatus.serviceUnavailable, {
+        'error': e.message,
+      });
     } on CommandException catch (e) {
       await _json(response, HttpStatus.badRequest, {'error': e.message});
     } on ArgumentError catch (e) {
@@ -137,7 +185,7 @@ class AquariumServer {
 
     if (api case ['state']) {
       if (method != 'GET') return _methodNotAllowed(response);
-      return _json(response, HttpStatus.ok, stateJson(networks));
+      return _json(response, HttpStatus.ok, _state());
     }
     if (api case ['flow-history', final mac]) {
       if (method != 'GET') return _methodNotAllowed(response);
@@ -156,12 +204,13 @@ class AquariumServer {
       }
       final socket = await WebSocketTransformer.upgrade(request);
       _sockets.add(socket);
-      socket.add(jsonEncode(stateJson(networks)));
-      socket.listen(
-        (_) {},
-        onDone: () => _sockets.remove(socket),
-        onError: (Object _) => _sockets.remove(socket),
-      );
+      _pagesChanged();
+      socket.add(jsonEncode(_state()));
+      void gone() {
+        if (_sockets.remove(socket)) _pagesChanged();
+      }
+
+      socket.listen((_) {}, onDone: gone, onError: (Object _) => gone());
       return;
     }
 
@@ -204,6 +253,66 @@ class AquariumServer {
         final action = body['action'];
         if (action is! String) throw ArgumentError('Missing "action"');
         runCommand(hub, mac, action, body['value']);
+        return _json(response, HttpStatus.ok, {'ok': true});
+    }
+    if (api case ['chihiros', ...final rest]) {
+      final chihiros = this.chihiros;
+      if (chihiros == null) return _notFound(response);
+      return _chihirosRoute(request, chihiros, rest);
+    }
+    return _notFound(response);
+  }
+
+  Future<void> _chihirosRoute(
+    HttpRequest request,
+    ServerChihirosDevices chihiros,
+    List<String> path,
+  ) async {
+    final method = request.method;
+    final response = request.response;
+    switch (path) {
+      case ['scan'] when method == 'POST':
+        final body = await _body(request);
+        final seconds = body['seconds'];
+        final duration = Duration(
+          seconds: seconds is int ? seconds.clamp(2, 30) : 10,
+        );
+        final found = await scanChihiros(chihiros.scanner, duration: duration);
+        return _json(response, HttpStatus.ok, {
+          'devices': [for (final advert in found) advertJson(advert, chihiros)],
+        });
+      case ['devices'] when method == 'POST':
+        final body = await _body(request);
+        final id = body['id'];
+        final name = body['name'];
+        if (id is! String || id.isEmpty || name is! String) {
+          throw ArgumentError('Missing "id" or "name"');
+        }
+        final kindName = body['kind'];
+        final kind = kindName == null
+            ? ChihirosModel.fromName(name).kind
+            : ChihirosKind.fromName(kindName is String ? kindName : null);
+        if (kind == null) throw ArgumentError('Unknown device type $kindName');
+        final customName = body['customName'];
+        final device = await chihiros.add(
+          id: id,
+          advertisedName: name,
+          kind: kind,
+          customName: customName is String ? customName : null,
+        );
+        return _json(response, HttpStatus.ok, chihirosDeviceJson(device));
+      case ['devices', final id] when method == 'DELETE':
+        final device = chihiros.device(id);
+        if (device == null) return _notFound(response);
+        await chihiros.remove(device);
+        return _json(response, HttpStatus.ok, {'removed': id});
+      case ['devices', final id] when method == 'POST':
+        final body = await _body(request);
+        final device = chihiros.device(id);
+        if (device == null) return _notFound(response);
+        final action = body['action'];
+        if (action is! String) throw ArgumentError('Missing "action"');
+        await runChihirosCommand(chihiros, device, action, body['value']);
         return _json(response, HttpStatus.ok, {'ok': true});
     }
     return _notFound(response);

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:aquarium_core/chihiros/records.dart';
 import 'package:aquarium_core/eheim/flow_history.dart';
 import 'package:aquarium_core/eheim/hub.dart';
 
@@ -82,9 +83,13 @@ class FileFlowHistoryStore implements FlowHistoryStore {
 
 /// What the server remembers between runs.
 class SavedConfig {
-  SavedConfig({List<String>? hosts, Map<String, String>? names})
-    : hosts = [...?hosts],
-      names = {...?names};
+  SavedConfig({
+    List<String>? hosts,
+    Map<String, String>? names,
+    List<ChihirosRecord>? chihiros,
+  }) : hosts = [...?hosts],
+       names = {...?names},
+       chihiros = [...?chihiros];
 
   factory SavedConfig.fromJson(Map<String, dynamic> json) => SavedConfig(
     hosts: [...?(json['hosts'] as List?)?.whereType<String>()],
@@ -93,15 +98,57 @@ class SavedConfig {
           in ((json['names'] as Map?) ?? const {}).entries)
         if (key is String && value is String) key: value,
     },
+    chihiros: [
+      for (final item in (json['chihiros'] as List?) ?? const [])
+        ?ChihirosRecord.fromJson(item),
+    ],
   );
+
+  SavedConfig copy() =>
+      SavedConfig(hosts: hosts, names: names, chihiros: chihiros);
 
   /// Addresses of the saved EHEIM networks.
   final List<String> hosts;
 
-  /// Names given to devices in Aquarium Checker, by MAC address.
+  /// Names given to EHEIM devices in Aquarium Checker, by MAC address.
   final Map<String, String> names;
 
-  Map<String, dynamic> toJson() => {'hosts': hosts, 'names': names};
+  /// The saved Chihiros (Bluetooth) devices.
+  final List<ChihirosRecord> chihiros;
+
+  Map<String, dynamic> toJson() => {
+    'hosts': hosts,
+    'names': names,
+    'chihiros': [for (final record in chihiros) record.toJson()],
+  };
+}
+
+/// The configuration in memory, shared by everything that saves part of it,
+/// and saved whole after each change, one save at a time.
+class ConfigKeeper {
+  ConfigKeeper(this.store);
+
+  final ConfigStore store;
+
+  /// The configuration as last loaded or changed.
+  SavedConfig current = SavedConfig();
+
+  Future<void> _saving = Future.value();
+
+  Future<void> load() async => current = await store.load();
+
+  /// Applies [change] to [current] and saves it.
+  Future<void> update(void Function(SavedConfig config) change) {
+    change(current);
+    final snapshot = current.copy();
+    return _saving = _saving.then((_) async {
+      try {
+        await store.save(snapshot);
+      } on Object catch (e) {
+        stderr.writeln('Could not save the configuration: $e');
+      }
+    });
+  }
 }
 
 abstract interface class ConfigStore {
@@ -156,12 +203,10 @@ class MemoryConfigStore implements ConfigStore {
   SavedConfig config;
 
   @override
-  Future<SavedConfig> load() async =>
-      SavedConfig(hosts: config.hosts, names: config.names);
+  Future<SavedConfig> load() async => config.copy();
 
   @override
-  Future<void> save(SavedConfig config) async =>
-      this.config = SavedConfig(hosts: config.hosts, names: config.names);
+  Future<void> save(SavedConfig config) async => this.config = config.copy();
 }
 
 typedef ServerHubFactory = ServerHub Function(String host);
@@ -170,15 +215,17 @@ typedef ServerHubFactory = ServerHub Function(String host);
 /// their devices.
 class ServerNetworks {
   ServerNetworks({
-    required this.store,
+    required ConfigStore store,
     ServerHubFactory? hubFactory,
     ServerFlowHistory? flowHistory,
-  }) : _hubFactory = hubFactory ?? ServerHub.new,
+  }) : config = ConfigKeeper(store),
+       _hubFactory = hubFactory ?? ServerHub.new,
        flowHistory = flowHistory ?? ServerFlowHistory() {
     _historyChanges = this.flowHistory.changes.listen((_) => _changed());
   }
 
-  final ConfigStore store;
+  /// The saved configuration; [restore] loads it.
+  final ConfigKeeper config;
   final ServerHubFactory _hubFactory;
 
   /// The hourly flow record of the filters, taken while the server runs.
@@ -203,16 +250,25 @@ class ServerNetworks {
     return null;
   }
 
-  /// Loads the saved networks and connects to them.
+  /// Loads the saved configuration and starts connecting to the saved
+  /// networks.
   Future<void> restore() async {
-    final config = await store.load();
-    _names.addAll(config.names);
+    try {
+      await config.load();
+    } on Object catch (e) {
+      stderr.writeln('Could not load the configuration: $e');
+    }
+    final saved = config.current;
+    _names.addAll(saved.names);
     final added = [
-      for (final host in config.hosts)
+      for (final host in saved.hosts)
         if (hubFor(host) == null) _attach(host),
     ];
     _changed();
-    await Future.wait([for (final hub in added) hub.connect()]);
+    // Connecting can take a while; the changes report how it goes.
+    for (final hub in added) {
+      unawaited(hub.connect());
+    }
   }
 
   /// Saves the network at [host] and connects to it. A host already saved
@@ -271,15 +327,13 @@ class ServerNetworks {
     unawaited(_save());
   }
 
-  Future<void> _save() async {
-    try {
-      await store.save(
-        SavedConfig(hosts: [for (final hub in _hubs) hub.host], names: _names),
-      );
-    } on Object catch (e) {
-      stderr.writeln('Could not save the configuration: $e');
-    }
-  }
+  Future<void> _save() => config.update(
+    (config) => config
+      ..hosts.clear()
+      ..hosts.addAll([for (final hub in _hubs) hub.host])
+      ..names.clear()
+      ..names.addAll(_names),
+  );
 
   void _changed() {
     if (!_changes.isClosed) _changes.add(null);

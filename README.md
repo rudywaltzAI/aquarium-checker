@@ -20,8 +20,9 @@ Every push that passes the checks publishes a new version under
 
 ## On a computer
 
-`server/` runs Aquarium Checker as a web page on your own computer (Mac,
-Linux or Windows) for the EHEIM devices: run `server/run.sh` and see
+`server/` runs Aquarium Checker as a web page on your own computer for the
+EHEIM devices (Mac, Linux or Windows) and the Chihiros devices over
+Bluetooth (Mac): run `server/run.sh` and see
 [server/README.md](server/README.md).
 
 ## Development

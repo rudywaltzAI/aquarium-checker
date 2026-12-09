@@ -38,8 +38,10 @@ in the same commit:
 
 Known differences now:
 
-- Chihiros (Bluetooth) devices are only in the app; the server has no
-  Bluetooth yet.
+- The server's Bluetooth (Chihiros) works on macOS only; on other
+  computers it shows Bluetooth as unavailable.
+- The app connects a Chihiros device while its page is open; the server
+  connects all saved ones while its page is open in a browser.
 - The app runs in the background and shows filter fault notifications
   (Android foreground service); the server shows faults only on its page.
 - Each version keeps its own saved networks, names and flow history; they
@@ -71,6 +73,10 @@ Known differences now:
   - `eheim/flow_history.dart` – `FlowHistoryBase`: hourly record of each
     filter's flow vs. clean filter, and its text format
   - `chihiros/protocol.dart` – Chihiros command framing and models
+  - `chihiros/device.dart` – `ChihirosDeviceBase`: one saved device; connects
+    while shown, sets a light's clock, brightness and schedule
+  - `chihiros/bluetooth.dart` – what the device code needs from a Bluetooth
+    stack (scanner, link); `chihiros/records.dart` – saved devices
 - `lib/eheim/` – EHEIM digital over Wi-Fi in the app. Devices speak JSON
   over `ws://<host>/ws` (default host `eheimdigital.local`) and form one
   mesh: connecting to any device reaches all of them.
@@ -88,15 +94,18 @@ Known differences now:
   `web_page.dart`.
 - `lib/chihiros/` – Chihiros over Bluetooth LE (`flutter_blue_plus`).
   Devices speak framed byte commands over the Nordic UART service.
-  (command framing and models are in `aquarium_core`)
+  (protocol and device logic are in `aquarium_core`)
   - `ble.dart` – scanning and connecting (the only `flutter_blue_plus` code)
-  - `device.dart` – one saved device; connects only while its page is open
+  - `device.dart` – `ChihirosDevice`: the shared one as a `ChangeNotifier`;
+    connects only while its page is open
   - `devices.dart` – the saved devices (`shared_preferences`)
   - `add_device_page.dart`, `device_page.dart` – screens
   The kind (light, dosing pump, CO2 controller, other) is guessed from the
   name and can be changed by the user. Only lights have controls so far; to
-  support another kind, add its commands to `ChihirosCommands` and a
-  controls widget in `device_page.dart`.
+  support another kind, add its commands to `ChihirosCommands` and
+  `ChihirosDeviceBase`, a controls widget in `device_page.dart`, and the
+  same controls in the server (`server/lib/src/chihiros/api.dart` and
+  `web_page.dart`).
 - `lib/background.dart` + `android/.../PauseService.kt` – while a filter is
   paused, or always if "Keep running in the background" is on
   (`settings_page.dart`), a foreground service (ongoing notification, wake
@@ -108,13 +117,18 @@ Known differences now:
   `dart:io` HTTP server with a JSON API and a WebSocket, a built-in page
   (`lib/src/web_page.dart`, plain HTML/JS, SVG flow chart), saved networks
   in `~/.aquarium-checker/server.json` and the flow history in
-  `~/.aquarium-checker/flow-history/`. No Bluetooth (Chihiros) yet.
+  `~/.aquarium-checker/flow-history/`. Chihiros devices over Bluetooth on
+  macOS through a small Swift helper (`lib/src/chihiros/macos_helper.dart`)
+  that the server compiles on first use and talks to as JSON lines; Swift
+  cannot be compiled in Linux CI or cloud sessions, so check helper changes
+  with the manual macOS build in `server.yml`.
 - `android/` – Android host project (Kotlin DSL Gradle)
 - `scripts/changelog.sh` – writes release notes from git history
 - `.github/workflows/ci.yml` – checks, APK build, GitHub Release
 - `.github/workflows/ios.yml` – manual, unsigned iOS build check
 - `.github/workflows/server.yml` – checks of `packages/` and `server/`;
-  a macOS build of the server as an artifact only when run by hand
+  a macOS build of the server (and of its Bluetooth helper) as an artifact
+  only when run by hand
 
 ## Commands
 

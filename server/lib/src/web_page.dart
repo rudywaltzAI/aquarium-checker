@@ -97,6 +97,14 @@ const String webPage = r'''<!doctype html>
   .readout { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
   .readout b { font-size: 20px; }
   .row.tight button { padding: 4px 10px; font-size: 13px; }
+  .found { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    border-top: 1px solid var(--line); padding: 8px 0; }
+  .found > div:first-child { flex: 1; min-width: 200px; }
+  select, input[type=range] { font: inherit; }
+  select { padding: 6px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); }
+  .slider { margin: 8px 0; }
+  .slider input { width: 100%; accent-color: var(--accent); }
   #toast {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
     background: var(--text); color: var(--bg); padding: 9px 16px;
@@ -125,6 +133,26 @@ const String webPage = r'''<!doctype html>
     </p>
   </section>
   <div id="networks"></div>
+  <section class="card" id="chihiros" hidden>
+    <div class="row spread">
+      <h2 style="margin:0">Chihiros (Bluetooth)</h2>
+      <span id="bt-status" class="badge"></span>
+    </div>
+    <div id="bt-message"></div>
+    <p class="small muted">
+      Turn on your Chihiros lights, dosing pumps and CO2 controllers and keep
+      this computer nearby. Close the Chihiros app first: a device accepts
+      only one connection at a time. Saved devices stay connected while this
+      page is open.
+    </p>
+    <div class="row">
+      <button type="button" id="bt-scan" class="secondary">Scan for devices</button>
+      <label class="small"><input type="checkbox" id="bt-all">
+        Show all Bluetooth devices</label>
+    </div>
+    <div id="bt-found" style="margin-top:8px"></div>
+    <div id="bt-devices" class="devices"></div>
+  </section>
 </main>
 <div id="toast"></div>
 <script>
@@ -482,12 +510,231 @@ function networkView(n) {
     `</section>`;
 }
 
+// Chihiros: the devices come with the state; scan results stay on the page.
+let found = [];
+let holding = false; // a slider is being dragged: do not redraw it away
+const kindOpen = {}; // device id -> whether "Change type" is open
+const BT_STATUS = {
+  idle: "Starts when needed", starting: "Starting…", on: "On", off: "Off",
+  unauthorized: "Not allowed", unsupported: "Not supported",
+  unavailable: "Unavailable",
+};
+
+function lightControls(d) {
+  return `<div class="row">${btn("On", "all", 100, { cls: "" })}` +
+    `${btn("Off", "all", 0)}${btn("Follow schedule", "auto")}</div>` +
+    d.channels.map((name, i) => {
+      const level = d.brightness[i];
+      return `<div class="slider"><div class="small">` +
+        `<span>${esc(name)}</span>: <span data-level>` +
+        `${level == null ? "–" : `${level} %`}</span></div>` +
+        `<input type="range" min="0" max="100" step="1"` +
+        ` value="${level ?? 0}" data-channel="${i}"` +
+        ` aria-label="${esc(name)}"></div>`;
+    }).join("") +
+    `<p class="small muted">The light does not report its brightness: the ` +
+    `sliders show what was last set here. On, Off and the sliders switch ` +
+    `the light to manual mode until you choose Follow schedule.</p>` +
+    btn("Set the light’s clock to this computer’s", "syncTime");
+}
+
+function basicControls(d) {
+  return `<p>Connected</p>` +
+    btn("Set the clock to this computer’s", "syncTime", null, { cls: "" }) +
+    `<p class="small muted">Aquarium Checker cannot show or change the ` +
+    `${esc(d.kindLabel.toLowerCase())} settings yet. Use the Chihiros app ` +
+    `for them. If this is a light, change its type below.</p>`;
+}
+
+function chihirosView(d, kinds) {
+  let body;
+  if (d.state === "connecting") {
+    body = `<p class="small muted">Connecting over Bluetooth…</p>`;
+  } else if (d.state !== "connected") {
+    body = `<div class="alert">${esc(d.error ?? "Not connected.")}</div>` +
+      btn("Reconnect", "connect", null, { cls: "" });
+  } else {
+    body = (d.error ? `<div class="alert">${esc(d.error)}</div>` : "") +
+      (d.kind === "light" ? lightControls(d) : basicControls(d));
+  }
+  const types = kindOpen[d.id]
+    ? section("Device type", segmented(kinds, d.kind, "kind"))
+    : "";
+  return `<div class="device" data-chihiros="${esc(d.id)}">` +
+    `<div class="head"><div><h3>${esc(d.title)}</h3>` +
+    `<div class="small muted">${esc(d.model)} · ${esc(d.kindLabel)}</div>` +
+    `</div><button class="link small" data-action="rename"` +
+    ` data-value="${esc(JSON.stringify(d.customName ?? ""))}">Rename</button>` +
+    `</div>` +
+    facts([["Bluetooth name", d.advertisedName], ["Address", d.id]]) +
+    body + types +
+    `<div class="row" style="margin-top:12px">` +
+    `<button class="link small" data-bt="types">Change type</button>` +
+    `<button class="link small" data-bt="remove">Remove</button></div></div>`;
+}
+
+function renderChihiros() {
+  const card = document.getElementById("chihiros");
+  const c = state.chihiros;
+  card.hidden = !c;
+  if (!c) return;
+  const status = document.getElementById("bt-status");
+  status.textContent = `Bluetooth: ${BT_STATUS[c.bluetooth.status] ??
+    c.bluetooth.status}`;
+  status.className = "badge " + ({ on: "connected", off: "disconnected",
+    unauthorized: "disconnected", unsupported: "disconnected",
+    unavailable: "disconnected" }[c.bluetooth.status] ?? "");
+  document.getElementById("bt-message").innerHTML = c.bluetooth.message
+    ? `<div class="alert">${esc(c.bluetooth.message)}</div>` : "";
+  if (holding) return;
+  document.getElementById("bt-devices").innerHTML =
+    c.devices.map((d) => chihirosView(d, c.kinds)).join("");
+}
+
+function renderFound() {
+  const el = document.getElementById("bt-found");
+  if (found === null) {
+    el.innerHTML = `<p class="small muted">Looking for Bluetooth devices…</p>`;
+    return;
+  }
+  const all = document.getElementById("bt-all").checked;
+  const shown = found.filter((f) => all ? f.name : f.looksLikeChihiros);
+  const kinds = state.chihiros?.kinds ?? [];
+  el.innerHTML = shown.map((f) =>
+    `<div class="found" data-found="${esc(f.id)}"><div>` +
+    `<b>${esc(f.looksLikeChihiros ? f.model : f.name)}</b><div class="small ` +
+    `muted">${esc([f.name, f.rssi != null ? `${f.rssi} dBm` : null,
+      f.saved ? "already added" : null].filter(Boolean).join(" · "))}` +
+    `</div></div>` +
+    `<select aria-label="What is this device?">${kinds.map((k) =>
+      `<option value="${k.id}"${k.id === f.kind ? " selected" : ""}>` +
+      `${esc(k.label)}</option>`).join("")}</select>` +
+    `<input type="text" placeholder="${esc(f.model)}"` +
+    ` aria-label="Name (optional)" style="min-width:140px;flex:0 1 180px">` +
+    `<button data-add>Add</button></div>`).join("") ||
+    (found.scanned ? `<p class="small muted">No Chihiros device found. ` +
+      `Check that the device is powered and not connected to another ` +
+      `phone, then scan again.</p>` : "");
+}
+
 function render() {
   const el = document.getElementById("networks");
   el.innerHTML = state.networks.length
     ? state.networks.map(networkView).join("")
     : `<p class="muted">No EHEIM network saved yet. Add one above.</p>`;
+  renderChihiros();
 }
+
+const chihirosApi = (id, action, value) => api("POST",
+  `/api/chihiros/devices/${enc(id)}`, { action, value });
+
+document.getElementById("bt-scan").addEventListener("click", async (e) => {
+  const button = e.target;
+  button.disabled = true;
+  found = null;
+  renderFound();
+  try {
+    const { devices } = await api("POST", "/api/chihiros/scan",
+      { seconds: 10 });
+    found = devices;
+  } catch (err) {
+    found = [];
+    toast(err.message);
+  } finally {
+    found.scanned = true;
+    button.disabled = false;
+    renderFound();
+  }
+});
+document.getElementById("bt-all").addEventListener("change", renderFound);
+
+document.getElementById("bt-found").addEventListener("click", async (e) => {
+  const button = e.target.closest("button[data-add]");
+  if (!button) return;
+  const row = button.closest("[data-found]");
+  const advert = found.find((f) => f.id === row.dataset.found);
+  button.disabled = true;
+  try {
+    await api("POST", "/api/chihiros/devices", {
+      id: advert.id, name: advert.name,
+      kind: row.querySelector("select").value,
+      customName: row.querySelector("input").value.trim() || null,
+    });
+    advert.saved = true;
+    renderFound();
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
+});
+
+const devicesEl = document.getElementById("bt-devices");
+devicesEl.addEventListener("click", async (e) => {
+  const button = e.target.closest("button");
+  const card = e.target.closest("[data-chihiros]");
+  if (!button || !card) return;
+  const id = card.dataset.chihiros;
+  try {
+    if (button.dataset.bt === "types") {
+      kindOpen[id] = !kindOpen[id];
+      renderChihiros();
+      return;
+    }
+    if (button.dataset.bt === "remove") {
+      if (!confirm("Remove this device from Aquarium Checker?")) return;
+      await api("DELETE", `/api/chihiros/devices/${enc(id)}`);
+      return;
+    }
+    let action = button.dataset.action;
+    if (!action) return;
+    let value = button.dataset.value ? JSON.parse(button.dataset.value) : null;
+    if (action === "rename") {
+      const name = prompt("Name in Aquarium Checker (empty: the model name)",
+        value ?? "");
+      if (name === null) return;
+      value = name.trim() || null;
+    }
+    if (action === "kind") kindOpen[id] = false;
+    button.disabled = true;
+    await chihirosApi(id, action, value);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+devicesEl.addEventListener("pointerdown", (e) => {
+  if (e.target.matches("input[type=range]")) holding = true;
+});
+devicesEl.addEventListener("input", (e) => {
+  if (!e.target.matches("input[type=range]")) return;
+  e.target.closest(".slider").querySelector("[data-level]").textContent =
+    `${e.target.value} %`;
+});
+// Sends only the final value, as in the app.
+devicesEl.addEventListener("change", async (e) => {
+  if (!e.target.matches("input[type=range]")) return;
+  holding = false;
+  const id = e.target.closest("[data-chihiros]").dataset.chihiros;
+  try {
+    await chihirosApi(id, "brightness",
+      { channel: Number(e.target.dataset.channel),
+        level: Number(e.target.value) });
+  } catch (err) {
+    toast(err.message);
+  }
+  renderChihiros();
+});
+document.addEventListener("pointerup", () => {
+  if (!holding) return;
+  // "change" follows when the value changed; otherwise redraw now.
+  setTimeout(() => {
+    if (holding) {
+      holding = false;
+      renderChihiros();
+    }
+  }, 300);
+});
 
 document.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-range]");
@@ -500,7 +747,7 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("button[data-action], button[data-net]");
-  if (!button) return;
+  if (!button || button.closest("[data-chihiros]")) return;
   const card = button.closest("[data-host]");
   const host = card?.dataset.host;
   try {

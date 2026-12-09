@@ -79,6 +79,8 @@ jobs:
           mkdir -p dist
           dart compile exe bin/aquarium_server.dart -o dist/aquarium-server
           dist/aquarium-server --help
+          # Compiles the Swift Bluetooth helper, to check it builds.
+          dist/aquarium-server --build-bluetooth
 
       - uses: actions/upload-artifact@v7
         with:

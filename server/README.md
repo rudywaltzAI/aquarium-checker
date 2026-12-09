@@ -2,10 +2,10 @@
 
 Aquarium Checker as a small web server that runs on your own computer: open
 a page in your browser to watch and control your **EHEIM digital** devices
-(professionel 5e filter, thermocontrol+e heater, autofeeder+). It uses the
-same protocol code as the Android app (`packages/aquarium_core`).
-
-Chihiros (Bluetooth) devices are not supported in the server yet.
+(professionel 5e filter, thermocontrol+e heater, autofeeder+) and your
+**Chihiros** devices over Bluetooth (lights; dosing pumps and CO2
+controllers can be added and their clock set). It uses the same device code
+as the Android app (`packages/aquarium_core`).
 
 ## Run it on a Mac
 
@@ -35,15 +35,45 @@ The first time, macOS may ask whether Terminal may find devices on your
 local network: allow it. If you said no, turn it back on in **System
 Settings › Privacy & Security › Local Network**.
 
-The networks you add and the names you give your devices are saved in
-`~/.aquarium-checker/server.json`. The server reconnects to them when it
-starts.
+The networks and Chihiros devices you add and the names you give your
+devices are saved in `~/.aquarium-checker/server.json`. The server
+reconnects to them when it starts.
+
+## Chihiros (Bluetooth)
+
+Chihiros devices work on a **Mac** only for now. Bluetooth on macOS needs a
+small helper program, which the server builds the first time you scan or
+connect, with the Apple command line tools that Homebrew already installed.
+If they are missing, the page says so: install them with
+`xcode-select --install`. The helper is kept in
+`~/.aquarium-checker/bluetooth/`.
+
+1. Turn on your Chihiros devices and close the Chihiros app on your phone:
+   a device accepts only one connection at a time.
+2. In the **Chihiros (Bluetooth)** section of the page, click **Scan for
+   devices**, choose what each one is, and click **Add**.
+3. The first time, macOS asks whether Terminal (or the app you started the
+   server from) may use Bluetooth: allow it. If you said no, turn it back on
+   in **System Settings › Privacy & Security › Bluetooth** and restart the
+   server.
+
+As in the app, a device is connected only while you look at it: the saved
+devices stay connected while the page is open in a browser and are let go
+when you close it, so the Chihiros app can use them again. A light's clock
+is set to the computer's when it connects.
+
+For a light you can turn it on or off, set each colour channel, or let it
+follow its own schedule. The light does not report its brightness, so the
+sliders show what was last set from Aquarium Checker.
+
+To run without Bluetooth, start the server with `--no-bluetooth`.
 
 ## Options
 
 ```sh
 server/run.sh --port 9000     # another port
 server/run.sh --lan           # allow your phone or tablet too
+server/run.sh --no-bluetooth  # without Chihiros (Bluetooth)
 server/run.sh --help          # every option
 ```
 
@@ -109,3 +139,9 @@ dart run bin/aquarium_server.dart
 - `lib/src/api.dart` – state as JSON, and the commands
 - `lib/src/web_page.dart` – the page (HTML, CSS and JavaScript), built into
   the program
+- `lib/src/chihiros/` – Chihiros devices: `devices.dart` (the saved ones),
+  `api.dart` (JSON and commands), `helper.dart` (talks to the Bluetooth
+  helper, builds it on macOS) and `macos_helper.dart` (the helper's Swift
+  source, built on first use; bump `macosHelperVersion` when changing it).
+  `dart run bin/aquarium_server.dart --build-bluetooth` builds it on a Mac
+  to check it compiles.

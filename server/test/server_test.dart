@@ -341,8 +341,7 @@ void main() {
       await pumpEventQueue();
     }
 
-    await status(); // loads the saved record
-    await status();
+    await status(); // recorded once the saved record is loaded
     now = now.add(const Duration(minutes: 20));
     await status(); // too soon for another
     now = now.add(const Duration(hours: 1));

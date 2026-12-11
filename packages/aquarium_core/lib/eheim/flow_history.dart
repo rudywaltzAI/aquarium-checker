@@ -71,7 +71,9 @@ List<FlowSample> decodeFlowSamples(String text) {
 }
 
 /// Records [FilterStatus.flowEfficiencyPercent] of each filter once an hour,
-/// while the app is connected and the filter measures its flow.
+/// while the app is connected and the filter measures its flow. The first
+/// status after the app starts is recorded right away when the last sample
+/// is an hour old or more.
 ///
 /// A subclass says how changes are announced ([changed]) and calls [close]
 /// when it is done.
@@ -90,6 +92,7 @@ abstract class FlowHistoryBase {
 
   final Map<String, List<FlowSample>> _samples = {};
   final Map<String, Future<void>> _loading = {};
+  final Map<String, FilterStatus> _waiting = {};
   bool _disposed = false;
 
   /// The samples of [mac], oldest first. Empty until loaded; listeners are
@@ -113,9 +116,12 @@ abstract class FlowHistoryBase {
     }
     _samples[mac] = saved;
     if (!_disposed) changed();
+    if (_waiting.remove(mac) case final status?) record(status);
   }();
 
-  /// Adds a sample from [status] if the last one is an hour old.
+  /// Adds a sample from [status] if the last one is an hour old or more.
+  /// Before the saved samples are loaded, [status] waits for them and is
+  /// then checked against the last saved sample.
   void record(FilterStatus status) {
     final percent = status.flowEfficiencyPercent;
     final litres = status.actualFlowLitresPerHour;
@@ -123,7 +129,7 @@ abstract class FlowHistoryBase {
     final mac = status.macAddress;
     final samples = _samples[mac];
     if (samples == null) {
-      // Recorded on a later status, once loaded.
+      _waiting[mac] = status;
       unawaited(load(mac));
       return;
     }

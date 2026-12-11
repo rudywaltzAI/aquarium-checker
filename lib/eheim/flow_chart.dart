@@ -99,7 +99,7 @@ class _FlowHistoryCardState extends State<FlowHistoryCard> {
                       child: Text(
                         all.isEmpty
                             ? 'No readings yet. The first one is recorded '
-                                  'within an hour.'
+                                  'as soon as the filter reports its flow.'
                             : 'No readings in this time span.',
                         textAlign: TextAlign.center,
                       ),

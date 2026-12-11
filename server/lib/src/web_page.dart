@@ -276,7 +276,7 @@ function chartView(mac) {
   if (!samples.length) {
     return buttons + `<p class="small muted">${all.length
       ? "No readings in this time span."
-      : "No readings yet. The first one is recorded within an hour."}</p>`;
+      : "No readings yet. The first one is recorded as soon as the filter reports its flow."}</p>`;
   }
   // Percent axis as in the app: whole tens around the readings, 20 at least.
   let lo = samples.reduce((m, s) => Math.min(m, s[1]), Infinity);

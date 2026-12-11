@@ -37,9 +37,9 @@ void main() {
     final history = FlowHistory(store: store, clock: () => now);
     final status = FilterStatus.fromJson(filterData(dfsFaktor: 2000));
 
-    history.record(status); // Loads first.
-    await pumpEventQueue();
+    // Recorded as soon as the saved samples are loaded.
     history.record(status);
+    await pumpEventQueue();
     expect(history.samples(filterMac), [FlowSample(now, 99, 606)]);
 
     now = now.add(const Duration(minutes: 30));
@@ -72,11 +72,37 @@ void main() {
     connection.receive(usrdta());
     connection.receive(filterData(pumpMode: 1, dfsFaktor: 2000));
     await pumpEventQueue();
-    connection.receive(filterData(pumpMode: 1, dfsFaktor: 2000));
-    await pumpEventQueue();
     expect(history.samples(filterMac).single.percent, 99);
     expect(networks.hubs.single.flowHistory, same(history));
   });
+
+  test(
+    'on start, records at once only if the last sample is an hour old',
+    () async {
+      final now = DateTime(2026, 12, 8, 14);
+      final status = FilterStatus.fromJson(filterData(dfsFaktor: 2000));
+
+      final recent = MemoryFlowHistoryStore()
+        ..saved[filterMac] = [
+          FlowSample(now.subtract(const Duration(minutes: 40)), 100, 620),
+        ];
+      final fresh = FlowHistory(store: recent, clock: () => now);
+      fresh.record(status);
+      await pumpEventQueue();
+      expect(fresh.samples(filterMac), hasLength(1));
+
+      final old = MemoryFlowHistoryStore()
+        ..saved[filterMac] = [
+          FlowSample(now.subtract(const Duration(hours: 3)), 100, 620),
+        ];
+      final stale = FlowHistory(store: old, clock: () => now);
+      stale.record(status);
+      await pumpEventQueue();
+      expect(stale.samples(filterMac), hasLength(2));
+      expect(stale.samples(filterMac).last, FlowSample(now, 99, 606));
+      expect(old.saved[filterMac], hasLength(2));
+    },
+  );
 
   testWidgets('chart shows the latest reading and the one dragged to', (
     tester,

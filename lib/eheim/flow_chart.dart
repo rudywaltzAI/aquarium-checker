@@ -1,3 +1,4 @@
+import 'package:aquarium_core/eheim/filter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'flow_history.dart';
@@ -26,11 +27,15 @@ class FlowHistoryCard extends StatefulWidget {
     required this.history,
     required this.macAddress,
     required this.metric,
+    this.status,
     this.clock = DateTime.now,
   });
 
   final FlowHistory history;
   final String macAddress;
+
+  /// The filter's latest status, to say when it gives nothing to record.
+  final FilterStatus? status;
 
   /// Whether to show flows in l/h (true) or gal/h.
   final bool metric;
@@ -78,6 +83,12 @@ class _FlowHistoryCardState extends State<FlowHistoryCard> {
                   '(constant flow mode).',
                   style: theme.textTheme.bodySmall,
                 ),
+                if (widget.status case final status?)
+                  if (FlowHistoryBase.notRecordingReason(status)
+                      case final reason?) ...[
+                    const SizedBox(height: 8),
+                    Text(reason, style: theme.textTheme.bodyMedium),
+                  ],
                 const SizedBox(height: 12),
                 SegmentedButton<FlowChartRange>(
                   segments: [

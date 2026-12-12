@@ -149,7 +149,12 @@ class _FilterView extends StatelessWidget {
           ),
         if (hub.flowHistory case final history?) ...[
           const SizedBox(height: 16),
-          FlowHistoryCard(history: history, macAddress: mac, metric: metric),
+          FlowHistoryCard(
+            history: history,
+            macAddress: mac,
+            metric: metric,
+            status: status,
+          ),
         ],
       ],
     );

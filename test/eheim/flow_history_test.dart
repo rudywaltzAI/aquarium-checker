@@ -104,6 +104,44 @@ void main() {
     },
   );
 
+  test('says why a status gives nothing to record', () {
+    String? reason(Map<String, dynamic> data) =>
+        FlowHistoryBase.notRecordingReason(FilterStatus.fromJson(data));
+    expect(reason(filterData(pumpMode: 1, dfsFaktor: 2000)), isNull);
+    expect(
+      reason(filterData()),
+      'Not recording: the filter does not measure its flow in Manual mode. '
+      'Switch to Constant flow to record it.',
+    );
+    expect(
+      reason(filterData(pumpMode: 1, dfsFaktor: 2000, filterActive: 0)),
+      'Not recording: the filter is off.',
+    );
+  });
+
+  testWidgets('chart says it is not recording in manual mode', (tester) async {
+    final history = FlowHistory(store: MemoryFlowHistoryStore());
+    await history.load(filterMac);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: FlowHistoryCard(
+              history: history,
+              macAddress: filterMac,
+              metric: true,
+              status: FilterStatus.fromJson(filterData()),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.textContaining('does not measure its flow in Manual mode'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('chart shows the latest reading and the one dragged to', (
     tester,
   ) async {

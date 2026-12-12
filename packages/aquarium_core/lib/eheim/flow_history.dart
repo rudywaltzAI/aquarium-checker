@@ -119,6 +119,26 @@ abstract class FlowHistoryBase {
     if (_waiting.remove(mac) case final status?) record(status);
   }();
 
+  /// Why [status] gives no sample to record, as a sentence for the flow
+  /// chart, or null if it does.
+  static String? notRecordingReason(FilterStatus status) {
+    if (status.flowEfficiencyPercent != null &&
+        status.actualFlowLitresPerHour != null) {
+      return null;
+    }
+    if (!status.isActive) return 'Not recording: the filter is off.';
+    if (status.actualFlowLitresPerHour == null) {
+      final mode = status.mode;
+      return mode == null
+          ? 'Not recording: the filter does not measure its flow in this '
+                'mode. Switch to Constant flow to record it.'
+          : 'Not recording: the filter does not measure its flow in '
+                '${mode.label} mode. Switch to Constant flow to record it.';
+    }
+    return 'Not recording: the flow of a clean filter is not known for this '
+        'model.';
+  }
+
   /// Adds a sample from [status] if the last one is an hour old or more.
   /// Before the saved samples are loaded, [status] waits for them and is
   /// then checked against the last saved sample.

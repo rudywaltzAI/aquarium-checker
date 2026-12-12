@@ -341,6 +341,10 @@ function historyView(mac, f, metric) {
     `<div class="small muted" style="margin-bottom:6px">Flow vs. clean ` +
     `filter, recorded once an hour while this server runs and the filter ` +
     `measures its flow (constant flow mode).</div>` +
+    (f.notRecording
+      ? `<div class="small" style="margin-bottom:6px">` +
+        `${esc(f.notRecording)}</div>`
+      : "") +
     `<div class="chart" data-chart="${esc(mac)}">${chartView(mac)}</div>`);
 }
 

@@ -181,6 +181,11 @@ void main() {
     expect(filter['filter']['active'], isTrue);
     expect(filter['filter']['mode'], 'manual');
     expect(filter['filter']['flow'], {'value': 620, 'estimated': true});
+    expect(
+      filter['filter']['notRecording'],
+      'Not recording: the filter does not measure its flow in Manual mode. '
+      'Switch to Constant flow to record it.',
+    );
     expect(heater['title'], 'Main heater');
     expect(heater['heater']['current'], 24.8);
     expect(heater['heater']['target'], 25.5);
@@ -362,6 +367,10 @@ void main() {
 
     final (_, state) = await call('GET', '/api/state');
     expect(state['networks'][0]['devices'][0]['filter']['historySamples'], 3);
+    expect(
+      state['networks'][0]['devices'][0]['filter']['notRecording'],
+      isNull,
+    );
   });
 
   test('keeps the flow record in files', () async {

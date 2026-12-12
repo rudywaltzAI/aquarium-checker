@@ -92,6 +92,7 @@ Map<String, dynamic> filterJson(
         ? null
         : {'value': flow.value, 'estimated': flow.estimated},
     'efficiencyPercent': status.flowEfficiencyPercent,
+    'notRecording': FlowHistoryBase.notRecordingReason(status),
     'serviceHours': status.serviceHours,
     'runTimeMinutes': status.runTimeMinutes,
     'turnOffTimeSeconds': status.turnOffTimeSeconds,
